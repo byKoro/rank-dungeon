@@ -1,0 +1,15 @@
+{
+  "name": "rank-dungeon",
+  "version": "1.0.0",
+  "description": "Cronômetro circular e ranking dinâmico em rede local para Dungeon Chained (Mangosan Game Studio)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "bootstrap": "^5.3.3",
+    "bootstrap-icons": "^1.11.3",
+    "express": "^4.21.2"
+  }
+}
