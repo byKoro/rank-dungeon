@@ -1,10 +1,11 @@
 @echo off
-chcp 65001 >nul
-title Dungeon Chained — Cronometro e Ranking em Rede
+cd /d "%~dp0"
+title Dungeon Chained - Cronometro e Ranking em Rede
 
 where node >nul 2>nul
 if errorlevel 1 (
-  echo [ERRO] Node.js nao encontrado. Instale em https://nodejs.org/ e tente novamente.
+  echo [ERRO] Node.js nao encontrado.
+  echo Instale a versao LTS em https://nodejs.org/ e tente novamente.
   pause
   exit /b 1
 )
@@ -22,5 +23,7 @@ if not exist "node_modules" (
 echo Iniciando servidor na rede local...
 echo Se o Firewall do Windows pedir permissao, marque "Redes privadas" e clique em Permitir.
 echo.
-call npm start
+node server.js
+echo.
+echo O servidor foi encerrado.
 pause

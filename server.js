@@ -449,7 +449,7 @@ app.get('/api/events', (req, res) => {
 // Initialize data and start LAN server
 loadRankings();
 
-app.listen(PORT, HOST, () => {
+const server = app.listen(PORT, HOST, () => {
   const lanUrls = getLanUrls();
   console.log('\n======================================================');
   console.log('  DUNGEON CHAINED — CRONÔMETRO & RANKING EM REDE');
@@ -465,4 +465,14 @@ app.listen(PORT, HOST, () => {
   console.log(`  Admin:  ${ADMIN_PIN ? 'Protegido por PIN (ADMIN_PIN)' : 'Acesso direto no botão Admin'}`);
   console.log(`  Dados:  ${DATA_FILE}`);
   console.log('======================================================\n');
+});
+
+server.on('error', (err) => {
+  if (err && err.code === 'EADDRINUSE') {
+    console.error(`\n[ERRO] A porta ${PORT} já está em uso por outro programa.`);
+    console.error(`Feche o outro programa ou rode em outra porta, ex.: PORT=3001 npm start\n`);
+  } else {
+    console.error('\n[ERRO] Não foi possível iniciar o servidor:', err);
+  }
+  process.exit(1);
 });
