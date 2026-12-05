@@ -74,7 +74,7 @@ docker compose up -d
 
 ```caddyfile
 ranking.seudominio.com {
-    reverse_proxy 127.0.0.1:3000
+    reverse_proxy 127.0.0.1:3099
 }
 ```
 
@@ -86,7 +86,7 @@ server {
     server_name ranking.seudominio.com;
 
     location / {
-        proxy_pass http://127.0.0.1:3000;
+        proxy_pass http://127.0.0.1:3099;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
@@ -102,5 +102,5 @@ server {
 ### Opção C — Cloudflare Tunnel (Sem abrir portas no roteador/firewall da VPS caseira)
 
 ```bash
-cloudflared tunnel run --url http://127.0.0.1:3000 seu-tunel
+cloudflared tunnel run --url http://127.0.0.1:3099 seu-tunel
 ```
