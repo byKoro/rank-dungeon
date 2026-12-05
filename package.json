@@ -1,15 +1,21 @@
 {
   "name": "rank-dungeon",
-  "version": "1.0.0",
-  "description": "Cronômetro circular e ranking dinâmico em rede local para Dungeon Chained (Mangosan Game Studio)",
+  "version": "2.0.0",
+  "description": "Speedrun Timer com serras dinâmicas, ranking em tempo real, painel administrativo e infra Docker para Dungeon Chained",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node --watch server.js"
+    "dev": "node --watch server.js",
+    "seed": "node scripts/seed-csv.js"
   },
   "dependencies": {
-    "bootstrap": "^5.3.3",
-    "bootstrap-icons": "^1.11.3",
-    "express": "^4.21.2"
+    "better-sqlite3": "^11.8.1",
+    "cookie-parser": "^1.4.7",
+    "express": "^4.21.2",
+    "gsap": "^3.12.7",
+    "qrcode": "^1.5.4"
+  },
+  "allowScripts": {
+    "better-sqlite3@11.10.0": true
   }
 }

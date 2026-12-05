@@ -1,482 +1,657 @@
 (() => {
-  const { formatTimeMs, parseTimeToMs } = window.DungeonTime;
-  const { escapeHtml } = window.DungeonRank;
+  const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  class AdminPanel {
-    constructor({ getEntries, onEntriesUpdated }) {
-      this.getEntries = getEntries;
-      this.onEntriesUpdated = onEntriesUpdated;
+  const dom = {
+    loginView: document.getElementById('loginView'),
+    dashboardView: document.getElementById('dashboardView'),
+    loginForm: document.getElementById('loginForm'),
+    passwordInput: document.getElementById('passwordInput'),
+    loginError: document.getElementById('loginError'),
+    btnLogin: document.getElementById('btnLogin'),
+    btnLogout: document.getElementById('btnLogout'),
 
-      this.pinRequired = false;
-      this.adminPin = sessionStorage.getItem('dc_admin_pin') || '';
-      this.unlocked = false;
-      this.pendingConfirmAction = null;
+    ssePill: document.getElementById('sseStatusPill'),
+    sseText: document.getElementById('sseStatusText'),
 
-      // Elements
-      this.offcanvasEl = document.getElementById('adminOffcanvas');
-      this.offcanvas = new bootstrap.Offcanvas(this.offcanvasEl);
+    runStatusBadge: document.getElementById('runStatusBadge'),
+    adminSawImg: document.getElementById('adminSawImg'),
+    adminSawName: document.getElementById('adminSawName'),
+    btnNextSaw: document.getElementById('btnNextSaw'),
+    adminTimerDigits: document.getElementById('adminTimerDigits'),
+    adminActiveDuo: document.getElementById('adminActiveDuo'),
 
-      this.pinGateEl = document.getElementById('adminPinGate');
-      this.pinFormEl = document.getElementById('adminPinForm');
-      this.pinInputEl = document.getElementById('adminPinInput');
-      this.pinErrorEl = document.getElementById('adminPinError');
-      this.mainContentEl = document.getElementById('adminMainContent');
+    startRunForm: document.getElementById('startRunForm'),
+    runDuoInput: document.getElementById('runDuoInput'),
+    adminDuosDatalist: document.getElementById('adminDuosDatalist'),
+    runDuoHint: document.getElementById('runDuoHint'),
+    btnStartRun: document.getElementById('btnStartRun'),
+    btnPauseResume: document.getElementById('btnPauseResume'),
+    btnFinishRun: document.getElementById('btnFinishRun'),
+    btnResetRun: document.getElementById('btnResetRun'),
+    runFeedback: document.getElementById('runFeedback'),
 
-      this.lanUrlsEl = document.getElementById('adminLanUrls');
-      this.clientsBadgeEl = document.getElementById('adminClientsBadge');
-      this.totalBadgeEl = document.getElementById('adminTotalBadge');
-      this.searchInputEl = document.getElementById('adminSearchInput');
-      this.tableBodyEl = document.getElementById('adminRankTableBody');
-      this.feedbackEl = document.getElementById('adminFeedback');
+    adminRankTotal: document.getElementById('adminRankTotal'),
+    csvFileInput: document.getElementById('csvFileInput'),
+    btnExportCsv: document.getElementById('btnExportCsv'),
+    btnClearAll: document.getElementById('btnClearAll'),
+    crudFeedback: document.getElementById('crudFeedback'),
 
-      this.manualAddFormEl = document.getElementById('adminManualAddForm');
-      this.manualNameEl = document.getElementById('manualDuoName');
-      this.manualTimeEl = document.getElementById('manualDuoTime');
+    manualAddForm: document.getElementById('manualAddForm'),
+    manualNameInput: document.getElementById('manualNameInput'),
+    manualTimeInput: document.getElementById('manualTimeInput'),
+    manualAttemptsInput: document.getElementById('manualAttemptsInput'),
+    searchRankInput: document.getElementById('searchRankInput'),
+    adminTableBody: document.getElementById('adminTableBody'),
 
-      this.btnExportCsv = document.getElementById('btnExportCsv');
-      this.btnClearAll = document.getElementById('btnClearAllRank');
+    editDialog: document.getElementById('editDialog'),
+    editForm: document.getElementById('editForm'),
+    editIdInput: document.getElementById('editIdInput'),
+    editNameInput: document.getElementById('editNameInput'),
+    editTimeInput: document.getElementById('editTimeInput'),
+    editAttemptsInput: document.getElementById('editAttemptsInput'),
+    editError: document.getElementById('editError'),
 
-      // Edit Modal
-      this.editModalEl = document.getElementById('editEntryModal');
-      this.editModal = new bootstrap.Modal(this.editModalEl);
-      this.editFormEl = document.getElementById('editEntryForm');
-      this.editIdEl = document.getElementById('editEntryId');
-      this.editNameEl = document.getElementById('editEntryName');
-      this.editTimeEl = document.getElementById('editEntryTime');
-      this.editErrorEl = document.getElementById('editEntryError');
+    confirmDialog: document.getElementById('confirmDialog'),
+    confirmTitle: document.getElementById('confirmTitle'),
+    confirmMessage: document.getElementById('confirmMessage'),
+    btnConfirmSubmit: document.getElementById('btnConfirmSubmit'),
+  };
 
-      // Confirm Modal
-      this.confirmModalEl = document.getElementById('confirmActionModal');
-      this.confirmModal = new bootstrap.Modal(this.confirmModalEl);
-      this.confirmTitleEl = document.getElementById('confirmActionTitle');
-      this.confirmMsgEl = document.getElementById('confirmActionMessage');
-      this.btnConfirmAction = document.getElementById('btnConfirmAction');
+  let authenticated = false;
+  let rankings = [];
+  let saws = [];
+  let runState = { status: 'idle', duoName: '', elapsedMs: 0, sawSprite: '' };
+  let syncedAtPerf = performance.now();
+  let eventSource = null;
+  let pendingConfirmFn = null;
+  const syncChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('dc_live_sync') : null;
 
-      this.bindEvents();
-      this.initConfig();
-    }
-
-    async initConfig() {
-      try {
-        const res = await fetch('/api/admin/config');
-        const data = await res.json();
-        this.pinRequired = Boolean(data.pinRequired);
-        if (!this.pinRequired) {
-          this.unlocked = true;
-        } else if (this.adminPin) {
-          const check = await this.verifyPin(this.adminPin);
-          this.unlocked = check;
-          if (!check) {
-            this.adminPin = '';
-            sessionStorage.removeItem('dc_admin_pin');
-          }
-        }
-      } catch {
-        this.unlocked = true;
-      }
-      this.syncGateVisibility();
-    }
-
-    async verifyPin(pin) {
-      try {
-        const res = await fetch('/api/admin/verify', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ pin }),
-        });
-        return res.ok;
-      } catch {
-        return false;
-      }
-    }
-
-    syncGateVisibility() {
-      if (this.pinRequired && !this.unlocked) {
-        this.pinGateEl.classList.remove('d-none');
-        this.mainContentEl.classList.add('d-none');
-      } else {
-        this.pinGateEl.classList.add('d-none');
-        this.mainContentEl.classList.remove('d-none');
-      }
-    }
-
-    getAuthHeaders() {
-      const headers = { 'Content-Type': 'application/json' };
-      if (this.adminPin) {
-        headers['X-Admin-Pin'] = this.adminPin;
-      }
-      return headers;
-    }
-
-    open() {
-      this.syncGateVisibility();
-      this.refreshNetworkInfo();
-      this.renderTable();
-      this.offcanvas.show();
-    }
-
-    bindEvents() {
-      this.offcanvasEl.addEventListener('shown.bs.offcanvas', () => {
-        this.refreshNetworkInfo();
-        this.renderTable();
-      });
-
-      this.pinFormEl.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const pin = this.pinInputEl.value.trim();
-        const ok = await this.verifyPin(pin);
-        if (ok) {
-          this.adminPin = pin;
-          this.unlocked = true;
-          sessionStorage.setItem('dc_admin_pin', pin);
-          this.pinErrorEl.classList.add('d-none');
-          this.pinInputEl.value = '';
-          this.syncGateVisibility();
-          this.renderTable();
-        } else {
-          this.pinErrorEl.textContent = 'PIN incorreto. Tente novamente.';
-          this.pinErrorEl.classList.remove('d-none');
-        }
-      });
-
-      this.searchInputEl.addEventListener('input', () => this.renderTable());
-
-      this.tableBodyEl.addEventListener('click', (e) => {
-        const delBtn = e.target.closest('[data-action="delete"]');
-        if (delBtn) {
-          const id = delBtn.dataset.id;
-          const entry = this.getEntries().find((item) => item.id === id);
-          if (entry) this.confirmDeleteEntry(entry);
-          return;
-        }
-
-        const editBtn = e.target.closest('[data-action="edit"]');
-        if (editBtn) {
-          const id = editBtn.dataset.id;
-          const entry = this.getEntries().find((item) => item.id === id);
-          if (entry) this.openEditModal(entry);
-        }
-      });
-
-      this.manualAddFormEl.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const name = this.manualNameEl.value.trim();
-        const timeMs = parseTimeToMs(this.manualTimeEl.value);
-
-        if (!name) {
-          this.showFeedback('Informe o nome da dupla.', 'danger');
-          return;
-        }
-        if (!timeMs || timeMs < 100) {
-          this.showFeedback('Tempo inválido. Use o formato MM:SS.cc (ex: 02:15.40).', 'danger');
-          return;
-        }
-
-        try {
-          const res = await fetch('/api/rankings', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name, timeMs }),
-          });
-          const data = await res.json();
-          if (!res.ok) {
-            this.showFeedback(data.error || 'Erro ao adicionar registro.', 'danger');
-            return;
-          }
-          this.manualNameEl.value = '';
-          this.manualTimeEl.value = '';
-          this.onEntriesUpdated(data.entries);
-          if (data.status === 'kept_best') {
-            this.showFeedback(
-              `${data.entry.name} já possui um tempo melhor (${formatTimeMs(data.entry.timeMs)}). Recorde mantido.`,
-              'warning'
-            );
-          } else {
-            this.showFeedback(
-              `${data.entry.name} salvo em #${data.rank} (${formatTimeMs(data.entry.timeMs)}).`,
-              'success'
-            );
-          }
-        } catch {
-          this.showFeedback('Falha de comunicação com o servidor.', 'danger');
-        }
-      });
-
-      this.editFormEl.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const id = this.editIdEl.value;
-        const name = this.editNameEl.value.trim();
-        const timeMs = parseTimeToMs(this.editTimeEl.value);
-
-        if (!name) {
-          this.showEditError('Informe o nome da dupla.');
-          return;
-        }
-        if (!timeMs || timeMs < 100) {
-          this.showEditError('Tempo inválido. Use o formato MM:SS.cc (ex: 01:48.25).');
-          return;
-        }
-
-        try {
-          const res = await fetch(`/api/rankings/${encodeURIComponent(id)}`, {
-            method: 'PATCH',
-            headers: this.getAuthHeaders(),
-            body: JSON.stringify({ name, timeMs }),
-          });
-          const data = await res.json();
-          if (!res.ok) {
-            if (res.status === 401) {
-              this.unlocked = false;
-              this.syncGateVisibility();
-              this.editModal.hide();
-            }
-            this.showEditError(data.error || 'Erro ao atualizar.');
-            return;
-          }
-          this.editModal.hide();
-          this.onEntriesUpdated(data.entries);
-          this.showFeedback(`Registro de "${data.entry.name}" atualizado (#${data.rank}).`, 'success');
-        } catch {
-          this.showEditError('Falha de comunicação com o servidor.');
-        }
-      });
-
-      this.btnExportCsv.addEventListener('click', () => this.exportCsv());
-
-      this.btnClearAll.addEventListener('click', () => {
-        const count = this.getEntries().length;
-        if (count === 0) {
-          this.showFeedback('O ranking já está vazio.', 'info');
-          return;
-        }
-        this.confirmTitleEl.textContent = 'Limpar Todo o Ranking';
-        this.confirmMsgEl.innerHTML =
-          `Tem certeza que deseja remover <strong>todas as ${count} duplas</strong> do ranking? Esta ação não pode ser desfeita.`;
-        this.btnConfirmAction.textContent = 'Limpar Tudo';
-        this.pendingConfirmAction = async () => {
-          const res = await fetch('/api/rankings', {
-            method: 'DELETE',
-            headers: this.getAuthHeaders(),
-          });
-          const data = await res.json();
-          if (!res.ok) {
-            if (res.status === 401) {
-              this.unlocked = false;
-              this.syncGateVisibility();
-            }
-            this.showFeedback(data.error || 'Erro ao limpar o ranking.', 'danger');
-            return;
-          }
-          this.onEntriesUpdated([]);
-          this.showFeedback(`Ranking limpo (${data.cleared} registros removidos).`, 'warning');
-        };
-        this.confirmModal.show();
-      });
-
-      this.btnConfirmAction.addEventListener('click', async () => {
-        if (!this.pendingConfirmAction) return;
-        const action = this.pendingConfirmAction;
-        this.pendingConfirmAction = null;
-        this.btnConfirmAction.disabled = true;
-        try {
-          await action();
-        } catch {
-          this.showFeedback('Falha de comunicação com o servidor.', 'danger');
-        } finally {
-          this.btnConfirmAction.disabled = false;
-          this.confirmModal.hide();
-        }
-      });
-    }
-
-    confirmDeleteEntry(entry) {
-      this.confirmTitleEl.textContent = 'Remover Dupla do Ranking';
-      this.confirmMsgEl.innerHTML =
-        `Deseja remover <strong>${escapeHtml(entry.name)}</strong> (${formatTimeMs(entry.timeMs)}) do ranking?`;
-      this.btnConfirmAction.textContent = 'Remover Dupla';
-      this.pendingConfirmAction = async () => {
-        const res = await fetch(`/api/rankings/${encodeURIComponent(entry.id)}`, {
-          method: 'DELETE',
-          headers: this.getAuthHeaders(),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          if (res.status === 401) {
-            this.unlocked = false;
-            this.syncGateVisibility();
-          }
-          this.showFeedback(data.error || 'Erro ao remover dupla.', 'danger');
-          return;
-        }
-        this.onEntriesUpdated(data.entries);
-        this.showFeedback(`"${entry.name}" foi removida do ranking.`, 'warning');
-      };
-      this.confirmModal.show();
-    }
-
-    openEditModal(entry) {
-      this.editIdEl.value = entry.id;
-      this.editNameEl.value = entry.name;
-      this.editTimeEl.value = formatTimeMs(entry.timeMs);
-      this.editErrorEl.classList.add('d-none');
-      this.editModal.show();
-    }
-
-    showEditError(msg) {
-      this.editErrorEl.textContent = msg;
-      this.editErrorEl.classList.remove('d-none');
-    }
-
-    showFeedback(msg, tone = 'info') {
-      const toneClass =
-        tone === 'success'
-          ? 'text-success'
-          : tone === 'danger'
-            ? 'text-danger'
-            : tone === 'warning'
-              ? 'text-warning'
-              : 'text-info';
-      this.feedbackEl.className = `small ${toneClass}`;
-      this.feedbackEl.textContent = msg;
-      this.feedbackEl.classList.remove('d-none');
-    }
-
-    async refreshNetworkInfo() {
-      try {
-        const res = await fetch('/api/network-info');
-        const info = await res.json();
-        const count = Number(info.connectedClients) || 1;
-        this.clientsBadgeEl.textContent = `${count} ${count === 1 ? 'PC conectado' : 'PCs conectados'}`;
-
-        const urls = Array.isArray(info.urls) && info.urls.length > 0
-          ? info.urls
-          : [`${window.location.origin}`];
-
-        this.lanUrlsEl.innerHTML = urls
-          .map(
-            (url) => `
-            <div class="dc-lan-url-item">
-              <span class="text-truncate">${escapeHtml(url)}</span>
-              <button
-                type="button"
-                class="btn btn-sm btn-outline-warning py-0 px-2"
-                data-copy-url="${escapeHtml(url)}"
-              >
-                <i class="bi bi-clipboard"></i>
-              </button>
-            </div>
-          `
-          )
-          .join('');
-
-        this.lanUrlsEl.querySelectorAll('[data-copy-url]').forEach((btn) => {
-          btn.addEventListener('click', async () => {
-            const url = btn.dataset.copyUrl;
-            try {
-              await navigator.clipboard.writeText(url);
-              btn.innerHTML = '<i class="bi bi-check2"></i>';
-              setTimeout(() => {
-                btn.innerHTML = '<i class="bi bi-clipboard"></i>';
-              }, 1400);
-            } catch {
-              this.showFeedback(`Endereço na rede: ${url}`, 'info');
-            }
-          });
-        });
-      } catch {
-        this.lanUrlsEl.innerHTML = `<div class="small text-secondary">${escapeHtml(window.location.origin)}</div>`;
-      }
-    }
-
-    renderTable() {
-      const entries = this.getEntries();
-      this.totalBadgeEl.textContent = String(entries.length);
-
-      const query = this.searchInputEl.value.trim().toLocaleLowerCase('pt-BR');
-      const indexed = entries.map((entry, idx) => ({ entry, rank: idx + 1 }));
-      const filtered = query
-        ? indexed.filter(({ entry }) => entry.name.toLocaleLowerCase('pt-BR').includes(query))
-        : indexed;
-
-      if (filtered.length === 0) {
-        this.tableBodyEl.innerHTML = `
-          <tr>
-            <td colspan="4" class="text-center text-secondary py-4">
-              ${entries.length === 0 ? 'Nenhuma dupla registrada ainda.' : 'Nenhuma dupla encontrada para essa busca.'}
-            </td>
-          </tr>
-        `;
-        return;
-      }
-
-      this.tableBodyEl.innerHTML = filtered
-        .map(
-          ({ entry, rank }) => `
-          <tr>
-            <td class="fw-bold ${rank <= 3 ? 'text-warning' : 'text-secondary'}">${rank}º</td>
-            <td>
-              <div class="fw-semibold text-truncate" style="max-width: 210px;" title="${escapeHtml(entry.name)}">
-                ${escapeHtml(entry.name)}
-              </div>
-              <div class="small text-secondary" style="font-size: 0.72rem;">
-                ${entry.attempts || 1} ${(entry.attempts || 1) === 1 ? 'tentativa' : 'tentativas'}
-              </div>
-            </td>
-            <td class="font-monospace fw-bold text-warning">${formatTimeMs(entry.timeMs)}</td>
-            <td class="text-end">
-              <div class="btn-group btn-group-sm">
-                <button
-                  type="button"
-                  class="btn btn-outline-secondary"
-                  data-action="edit"
-                  data-id="${escapeHtml(entry.id)}"
-                  title="Editar dupla ou tempo"
-                >
-                  <i class="bi bi-pencil"></i>
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-outline-danger"
-                  data-action="delete"
-                  data-id="${escapeHtml(entry.id)}"
-                  title="Remover do ranking"
-                >
-                  <i class="bi bi-trash3"></i>
-                </button>
-              </div>
-            </td>
-          </tr>
-        `
-        )
-        .join('');
-    }
-
-    exportCsv() {
-      const entries = this.getEntries();
-      const header = ['Posicao', 'Dupla', 'Tempo', 'Tempo_ms', 'Tentativas', 'Atualizado_em'];
-      const rows = entries.map((e, idx) => [
-        idx + 1,
-        `"${String(e.name).replace(/"/g, '""')}"`,
-        formatTimeMs(e.timeMs),
-        e.timeMs,
-        e.attempts || 1,
-        e.updatedAt || '',
-      ]);
-      const csv = '\uFEFF' + [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `dungeon-chained-ranking-${new Date().toISOString().slice(0, 10)}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      this.showFeedback('Arquivo CSV exportado com sucesso.', 'success');
+  function broadcastLocalSync(payload) {
+    if (!syncChannel || !payload || typeof payload !== 'object') return;
+    try {
+      syncChannel.postMessage(payload);
+    } catch {
+      // ignore
     }
   }
 
-  window.DungeonAdmin = {
-    AdminPanel,
-  };
+  function normalizeName(name) {
+    return String(name || '')
+      .trim()
+      .replace(/\s+/g, ' ')
+      .toLocaleLowerCase('pt-BR');
+  }
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatTimeMs(ms) {
+    const safeMs = Math.max(0, Math.floor(Number(ms) || 0));
+    const totalSeconds = Math.floor(safeMs / 1000);
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+    const centiseconds = Math.floor((safeMs % 1000) / 10);
+    return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(centiseconds).padStart(2, '0')}`;
+  }
+
+  function parseTimeToMs(input) {
+    const raw = String(input || '').trim();
+    if (!raw) return null;
+
+    const mmss = raw.match(/^(\d{1,3}):(\d{1,2})(?:[.,](\d{1,3}))?$/);
+    if (mmss) {
+      const mins = Number(mmss[1]);
+      const secs = Number(mmss[2]);
+      if (secs >= 60) return null;
+      const frac = (mmss[3] || '0').padEnd(3, '0').slice(0, 3);
+      return (mins * 60 + secs) * 1000 + Number(frac);
+    }
+
+    const sec = raw.match(/^(\d{1,6})(?:[.,](\d{1,3}))?$/);
+    if (sec) {
+      const secs = Number(sec[1]);
+      const frac = (sec[2] || '0').padEnd(3, '0').slice(0, 3);
+      return secs * 1000 + Number(frac);
+    }
+    return null;
+  }
+
+  function showFeedback(el, msg, tone = 'info') {
+    el.textContent = msg;
+    el.className = `feedback-msg is-${tone}`;
+  }
+
+  function clearFeedback(el) {
+    el.textContent = '';
+    el.className = 'feedback-msg is-hidden';
+  }
+
+  function setAuthenticated(isAuth) {
+    authenticated = isAuth;
+    dom.loginView.classList.toggle('is-hidden', isAuth);
+    dom.dashboardView.classList.toggle('is-hidden', !isAuth);
+
+    if (isAuth) {
+      clearFeedback(dom.loginError);
+      hydrateAndConnect();
+      if (!REDUCED_MOTION && window.gsap) {
+        window.gsap.from('.admin-topbar, .run-panel, .rank-admin-panel', {
+          y: 16,
+          opacity: 0,
+          duration: 0.45,
+          stagger: 0.08,
+          ease: 'power2.out',
+          clearProps: 'transform,opacity',
+        });
+      }
+    } else if (eventSource) {
+      eventSource.close();
+      eventSource = null;
+    }
+  }
+
+  async function apiFetch(url, options = {}) {
+    const res = await fetch(url, options);
+    const contentType = res.headers.get('content-type') || '';
+    const data = contentType.includes('application/json') ? await res.json() : await res.text();
+    if (res.status === 401 && url !== '/api/admin/login') {
+      setAuthenticated(false);
+    }
+    return { res, data };
+  }
+
+  function getElapsedMs() {
+    if (runState.status === 'running') {
+      return Math.max(0, runState.elapsedMs + (performance.now() - syncedAtPerf));
+    }
+    return Math.max(0, runState.elapsedMs || 0);
+  }
+
+  function renderRunControls() {
+    const st = runState.status || 'idle';
+    const isRunning = st === 'running';
+    const isPaused = st === 'paused';
+    const isActive = isRunning || isPaused;
+
+    dom.runStatusBadge.className = `status-badge is-${st}`;
+    dom.runStatusBadge.textContent =
+      st === 'running'
+        ? 'EM RUN'
+        : st === 'paused'
+          ? 'PAUSADA'
+          : st === 'finished'
+            ? 'FINALIZADA'
+            : 'AGUARDANDO';
+
+    if (runState.sawSprite) {
+      dom.adminSawImg.src = runState.sawSprite;
+      const meta = saws.find((s) => s.url === runState.sawSprite);
+      dom.adminSawName.textContent = meta ? meta.name : 'Serra Ativa';
+    }
+
+    dom.adminTimerDigits.textContent = formatTimeMs(getElapsedMs());
+    dom.adminActiveDuo.textContent =
+      isActive || st === 'finished' ? runState.duoName || '—' : 'Nenhuma dupla ativa';
+
+    dom.runDuoInput.disabled = isActive;
+    dom.btnStartRun.disabled = isActive;
+    dom.btnPauseResume.disabled = !isActive;
+    dom.btnPauseResume.textContent = isPaused ? 'Retomar' : 'Pausar';
+    dom.btnFinishRun.disabled = !isActive;
+    dom.btnResetRun.disabled = st === 'idle';
+  }
+
+  function updateDuoHint() {
+    const raw = dom.runDuoInput.value.trim();
+    if (!raw) {
+      dom.runDuoHint.className = 'field-hint';
+      dom.runDuoHint.textContent = 'Informe a dupla e clique em Iniciar Run.';
+      return;
+    }
+    const norm = normalizeName(raw);
+    const idx = rankings.findIndex((e) => e.normalizedName === norm);
+    if (idx >= 0) {
+      const entry = rankings[idx];
+      dom.runDuoHint.className = 'field-hint has-pb';
+      dom.runDuoHint.textContent = `Já está em #${idx + 1} (${formatTimeMs(entry.timeMs)}) — ${entry.attempts || 1}x tentativa(s).`;
+    } else {
+      dom.runDuoHint.className = 'field-hint';
+      dom.runDuoHint.textContent = 'Nova dupla pronta para estrear no ranking.';
+    }
+  }
+
+  function renderTable() {
+    dom.adminRankTotal.textContent = String(rankings.length);
+    dom.adminDuosDatalist.innerHTML = rankings
+      .map((e) => `<option value="${escapeHtml(e.name)}"></option>`)
+      .join('');
+
+    const q = normalizeName(dom.searchRankInput.value);
+    const indexed = rankings.map((entry, idx) => ({ entry, rank: idx + 1 }));
+    const filtered = q ? indexed.filter(({ entry }) => entry.normalizedName.includes(q)) : indexed;
+
+    if (filtered.length === 0) {
+      dom.adminTableBody.innerHTML = `
+        <tr>
+          <td colspan="5" style="text-align:center; padding: 1.5rem; color: var(--bone-dim);">
+            ${rankings.length === 0 ? 'Nenhum registro no banco.' : 'Nenhuma dupla encontrada na busca.'}
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    dom.adminTableBody.innerHTML = filtered
+      .map(
+        ({ entry, rank }) => `
+        <tr>
+          <td class="td-pos ${rank <= 3 ? 'is-top3' : ''}">#${rank}</td>
+          <td>${escapeHtml(entry.name)}</td>
+          <td class="td-time">${formatTimeMs(entry.timeMs)}</td>
+          <td class="mono-input">${entry.attempts || 1}</td>
+          <td class="td-actions">
+            <button type="button" class="btn btn-sm btn-iron" data-action="edit" data-id="${escapeHtml(entry.id)}">Editar</button>
+            <button type="button" class="btn btn-sm btn-outline-danger" data-action="delete" data-id="${escapeHtml(entry.id)}">Excluir</button>
+          </td>
+        </tr>
+      `
+      )
+      .join('');
+  }
+
+  function applyServerState(payload, broadcastLocal = false) {
+    if (Array.isArray(payload.saws)) {
+      saws = payload.saws;
+    }
+    if (Array.isArray(payload.entries)) {
+      rankings = payload.entries;
+      renderTable();
+      updateDuoHint();
+    }
+    if (payload.run) {
+      runState = payload.run;
+      syncedAtPerf = performance.now();
+      renderRunControls();
+    }
+    if (broadcastLocal) {
+      broadcastLocalSync(payload);
+    }
+  }
+
+  function connectSSE() {
+    if (eventSource) eventSource.close();
+    eventSource = new EventSource('/api/events');
+
+    eventSource.addEventListener('open', () => {
+      dom.ssePill.classList.add('is-online');
+      dom.sseText.textContent = 'Sincronizado';
+    });
+
+    eventSource.addEventListener('init', (e) => {
+      try {
+        applyServerState(JSON.parse(e.data));
+      } catch {
+        // ignore
+      }
+    });
+
+    eventSource.addEventListener('run_updated', (e) => {
+      try {
+        applyServerState(JSON.parse(e.data));
+      } catch {
+        // ignore
+      }
+    });
+
+    eventSource.addEventListener('rankings_updated', (e) => {
+      try {
+        applyServerState(JSON.parse(e.data));
+      } catch {
+        // ignore
+      }
+    });
+
+    eventSource.onerror = () => {
+      dom.ssePill.classList.remove('is-online');
+      dom.sseText.textContent = 'Reconectando...';
+    };
+  }
+
+  async function hydrateAndConnect() {
+    try {
+      const { res, data } = await apiFetch('/api/state');
+      if (res.ok) applyServerState(data);
+    } catch {
+      // ignore
+    }
+    connectSSE();
+  }
+
+  function tick() {
+    if (authenticated && runState.status === 'running') {
+      dom.adminTimerDigits.textContent = formatTimeMs(getElapsedMs());
+    }
+    requestAnimationFrame(tick);
+  }
+
+  // Auth Events
+  dom.loginForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearFeedback(dom.loginError);
+    dom.btnLogin.disabled = true;
+    try {
+      const { res, data } = await apiFetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: dom.passwordInput.value }),
+      });
+      if (!res.ok) {
+        showFeedback(dom.loginError, data.error || 'Falha ao autenticar.', 'error');
+        dom.passwordInput.select();
+        return;
+      }
+      dom.passwordInput.value = '';
+      setAuthenticated(true);
+    } catch {
+      showFeedback(dom.loginError, 'Erro de conexão com o servidor.', 'error');
+    } finally {
+      dom.btnLogin.disabled = false;
+    }
+  });
+
+  dom.btnLogout.addEventListener('click', async () => {
+    await apiFetch('/api/admin/logout', { method: 'POST' });
+    setAuthenticated(false);
+  });
+
+  // Run Controls
+  dom.runDuoInput.addEventListener('input', updateDuoHint);
+
+  dom.startRunForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = dom.runDuoInput.value.trim();
+    if (!name) return;
+    clearFeedback(dom.runFeedback);
+
+    const { res, data } = await apiFetch('/api/admin/run/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+    if (!res.ok) {
+      showFeedback(dom.runFeedback, data.error || 'Erro ao iniciar run.', 'error');
+      return;
+    }
+    applyServerState({ run: data.run }, true);
+    showFeedback(dom.runFeedback, `Run iniciada para "${data.run.duoName}".`, 'success');
+  });
+
+  async function handlePauseResume() {
+    const endpoint = runState.status === 'paused' ? '/api/admin/run/resume' : '/api/admin/run/pause';
+    const { res, data } = await apiFetch(endpoint, { method: 'POST' });
+    if (!res.ok) {
+      showFeedback(dom.runFeedback, data.error || 'Erro ao alterar estado da run.', 'error');
+      return;
+    }
+    applyServerState({ run: data.run }, true);
+  }
+
+  async function handleFinishRun() {
+    dom.btnFinishRun.disabled = true;
+    const { res, data } = await apiFetch('/api/admin/run/finish', { method: 'POST' });
+    if (!res.ok) {
+      showFeedback(dom.runFeedback, data.error || 'Erro ao finalizar run.', 'error');
+      renderRunControls();
+      return;
+    }
+    applyServerState({ run: data.run, entries: data.entries }, true);
+    const r = data.result;
+    if (r.status === 'improved') {
+      showFeedback(
+        dom.runFeedback,
+        `NOVO RECORDE! ${r.entry.name} em #${r.rank} (${formatTimeMs(r.entry.timeMs)}, -${formatTimeMs(r.improvementMs)}).`,
+        'success'
+      );
+    } else if (r.status === 'created') {
+      showFeedback(
+        dom.runFeedback,
+        `${r.entry.name} registrada em #${r.rank} (${formatTimeMs(r.entry.timeMs)}).`,
+        'success'
+      );
+    } else {
+      showFeedback(
+        dom.runFeedback,
+        `Run em ${formatTimeMs(r.submittedTimeMs)}. Melhor tempo de ${r.entry.name} mantido (#${r.rank}: ${formatTimeMs(r.entry.timeMs)}).`,
+        'info'
+      );
+    }
+    dom.runDuoInput.focus();
+    dom.runDuoInput.select();
+  }
+
+  dom.btnPauseResume.addEventListener('click', handlePauseResume);
+  dom.btnFinishRun.addEventListener('click', handleFinishRun);
+
+  dom.btnResetRun.addEventListener('click', async () => {
+    const { res, data } = await apiFetch('/api/admin/run/reset', { method: 'POST' });
+    if (!res.ok) {
+      showFeedback(dom.runFeedback, data.error || 'Erro ao resetar.', 'error');
+      return;
+    }
+    applyServerState({ run: data.run }, true);
+    showFeedback(dom.runFeedback, 'Run resetada e nova serra sorteada.', 'info');
+  });
+
+  dom.btnNextSaw.addEventListener('click', async () => {
+    const { res, data } = await apiFetch('/api/admin/run/next-saw', { method: 'POST' });
+    if (res.ok) applyServerState({ run: data.run }, true);
+  });
+
+  // Ranking CRUD
+  dom.searchRankInput.addEventListener('input', renderTable);
+
+  dom.manualAddForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearFeedback(dom.crudFeedback);
+    const name = dom.manualNameInput.value.trim();
+    const timeMs = parseTimeToMs(dom.manualTimeInput.value);
+    const attempts = Number.parseInt(dom.manualAttemptsInput.value, 10) || 1;
+
+    if (!name || !timeMs || timeMs < 100) {
+      showFeedback(dom.crudFeedback, 'Informe dupla e tempo válido (MM:SS.cc).', 'error');
+      return;
+    }
+
+    const { res, data } = await apiFetch('/api/admin/rankings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, timeMs, attempts }),
+    });
+    if (!res.ok) {
+      showFeedback(dom.crudFeedback, data.error || 'Erro ao adicionar registro.', 'error');
+      return;
+    }
+
+    dom.manualNameInput.value = '';
+    dom.manualTimeInput.value = '';
+    dom.manualAttemptsInput.value = '1';
+    applyServerState({ entries: data.entries }, true);
+    showFeedback(dom.crudFeedback, `${data.entry.name} adicionada em #${data.rank}.`, 'success');
+  });
+
+  dom.adminTableBody.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const id = btn.dataset.id;
+    const entry = rankings.find((item) => item.id === id);
+    if (!entry) return;
+
+    if (btn.dataset.action === 'edit') {
+      dom.editIdInput.value = entry.id;
+      dom.editNameInput.value = entry.name;
+      dom.editTimeInput.value = formatTimeMs(entry.timeMs);
+      dom.editAttemptsInput.value = String(entry.attempts || 1);
+      clearFeedback(dom.editError);
+      dom.editDialog.showModal();
+    } else if (btn.dataset.action === 'delete') {
+      openConfirmDialog(
+        'Excluir Registro',
+        `Remover "${entry.name}" (${formatTimeMs(entry.timeMs)}) do ranking?`,
+        async () => {
+          const { res, data } = await apiFetch(`/api/admin/rankings/${encodeURIComponent(entry.id)}`, {
+            method: 'DELETE',
+          });
+          if (!res.ok) {
+            showFeedback(dom.crudFeedback, data.error || 'Erro ao remover registro.', 'error');
+            return;
+          }
+          applyServerState({ entries: data.entries }, true);
+          showFeedback(dom.crudFeedback, `"${entry.name}" removida do ranking.`, 'info');
+        }
+      );
+    }
+  });
+
+  dom.editForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearFeedback(dom.editError);
+    const id = dom.editIdInput.value;
+    const name = dom.editNameInput.value.trim();
+    const timeMs = parseTimeToMs(dom.editTimeInput.value);
+    const attempts = Number.parseInt(dom.editAttemptsInput.value, 10);
+
+    if (!name || !timeMs || timeMs < 100 || !Number.isInteger(attempts) || attempts < 1) {
+      showFeedback(dom.editError, 'Preencha nome, tempo (MM:SS.cc) e tentativas válidas.', 'error');
+      return;
+    }
+
+    const { res, data } = await apiFetch(`/api/admin/rankings/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, timeMs, attempts }),
+    });
+    if (!res.ok) {
+      showFeedback(dom.editError, data.error || 'Erro ao atualizar.', 'error');
+      return;
+    }
+
+    dom.editDialog.close();
+    applyServerState({ entries: data.entries }, true);
+    showFeedback(dom.crudFeedback, `"${data.entry.name}" atualizada (#${data.rank}).`, 'success');
+  });
+
+  // CSV Import / Export / Clear All
+  dom.csvFileInput.addEventListener('change', async () => {
+    const file = dom.csvFileInput.files?.[0];
+    dom.csvFileInput.value = '';
+    if (!file) return;
+
+    const csvText = await file.text();
+    const { res, data } = await apiFetch('/api/admin/csv/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ csv: csvText }),
+    });
+    if (!res.ok) {
+      showFeedback(dom.crudFeedback, data.error || 'Falha ao importar CSV.', 'error');
+      return;
+    }
+    applyServerState({ entries: data.entries }, true);
+    showFeedback(
+      dom.crudFeedback,
+      `CSV importado: ${data.inserted} novo(s), ${data.updated} melhorado(s), ${data.skipped} ignorado(s).`,
+      'success'
+    );
+  });
+
+  dom.btnExportCsv.addEventListener('click', () => {
+    window.location.href = '/api/admin/csv/export';
+  });
+
+  dom.btnClearAll.addEventListener('click', () => {
+    if (rankings.length === 0) {
+      showFeedback(dom.crudFeedback, 'O ranking já está vazio.', 'info');
+      return;
+    }
+    openConfirmDialog(
+      'Limpar Todo o Ranking',
+      `Tem certeza que deseja excluir TODOS os ${rankings.length} registros do banco? Essa ação não pode ser desfeita.`,
+      async () => {
+        const { res, data } = await apiFetch('/api/admin/rankings', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ confirm: true }),
+        });
+        if (!res.ok) {
+          showFeedback(dom.crudFeedback, data.error || 'Erro ao limpar ranking.', 'error');
+          return;
+        }
+        applyServerState({ entries: data.entries }, true);
+        showFeedback(dom.crudFeedback, `Ranking limpo (${data.cleared} removidos).`, 'info');
+      }
+    );
+  });
+
+  function openConfirmDialog(title, message, onConfirm) {
+    dom.confirmTitle.textContent = title;
+    dom.confirmMessage.textContent = message;
+    pendingConfirmFn = onConfirm;
+    dom.confirmDialog.showModal();
+  }
+
+  dom.btnConfirmSubmit.addEventListener('click', async () => {
+    if (!pendingConfirmFn) return;
+    const fn = pendingConfirmFn;
+    pendingConfirmFn = null;
+    dom.btnConfirmSubmit.disabled = true;
+    try {
+      await fn();
+    } finally {
+      dom.btnConfirmSubmit.disabled = false;
+      dom.confirmDialog.close();
+    }
+  });
+
+  document.querySelectorAll('[data-close-dialog]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const dlg = document.getElementById(btn.dataset.closeDialog);
+      if (dlg?.open) dlg.close();
+    });
+  });
+
+  // Keyboard shortcuts for fast live operation
+  document.addEventListener('keydown', (e) => {
+    if (!authenticated) return;
+    if (dom.editDialog.open || dom.confirmDialog.open) return;
+
+    const tag = document.activeElement?.tagName;
+    const isTyping = tag === 'INPUT' || tag === 'TEXTAREA';
+
+    if (e.code === 'Space' && !isTyping && (runState.status === 'running' || runState.status === 'paused')) {
+      e.preventDefault();
+      handlePauseResume();
+    } else if (e.code === 'F9' && (runState.status === 'running' || runState.status === 'paused')) {
+      e.preventDefault();
+      handleFinishRun();
+    }
+  });
+
+  // Boot
+  async function boot() {
+    try {
+      const { res, data } = await apiFetch('/api/admin/me');
+      setAuthenticated(Boolean(res.ok && data.authenticated));
+    } catch {
+      setAuthenticated(false);
+    }
+    requestAnimationFrame(tick);
+  }
+
+  boot();
 })();

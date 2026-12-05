@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dungeon Chained — Painel Admin</title>
+  <link rel="icon" type="image/png" href="/assets/saws/saw-01-classic-blood.png" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Cinzel:wght@700;800;900&family=JetBrains+Mono:wght@600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/css/admin.css" />
+</head>
+<body>
+  <div class="dungeon-bg-brick" aria-hidden="true"></div>
+  <div class="dungeon-vignette" aria-hidden="true"></div>
+
+  <!-- LOGIN GATE -->
+  <main id="loginView" class="login-gate">
+    <section class="iron-panel login-card" aria-label="Autenticação Administrativa">
+      <div class="login-head">
+        <img src="/assets/logo-dungeon-chained.png" alt="Dungeon Chained" class="login-logo" />
+        <h1 class="login-title">PAINEL ADMIN</h1>
+      </div>
+
+      <form id="loginForm" class="login-form" autocomplete="off">
+        <label for="passwordInput" class="field-label">Senha de Acesso</label>
+        <input
+          type="password"
+          id="passwordInput"
+          class="iron-input"
+          placeholder="Digite a senha do admin..."
+          required
+          autofocus
+        />
+        <div id="loginError" class="feedback-msg is-error is-hidden" role="alert"></div>
+        <button type="submit" id="btnLogin" class="btn btn-crimson">Entrar no Painel</button>
+      </form>
+
+      <a href="/" class="back-link">&larr; Voltar para Tela Pública</a>
+    </section>
+  </main>
+
+  <!-- ADMIN WORKSPACE -->
+  <div id="dashboardView" class="admin-shell is-hidden">
+    <header class="admin-topbar iron-panel">
+      <div class="topbar-brand">
+        <img src="/assets/logo-dungeon-chained.png" alt="Dungeon Chained" class="topbar-logo" />
+        <span class="topbar-tag">ADMIN</span>
+      </div>
+
+      <div class="topbar-actions">
+        <span class="sse-pill" id="sseStatusPill">
+          <span class="sse-dot"></span>
+          <span id="sseStatusText">Conectando...</span>
+        </span>
+        <a href="/" target="_blank" rel="noopener noreferrer" class="btn btn-iron">Tela Pública &nearr;</a>
+        <button type="button" id="btnLogout" class="btn btn-outline-danger">Sair</button>
+      </div>
+    </header>
+
+    <main class="admin-grid">
+      <!-- SECTION 1: LIVE RUN CONTROLLER -->
+      <section class="iron-panel run-panel" aria-label="Controle da Run ao Vivo">
+        <div class="panel-head">
+          <h2>Controle da Run</h2>
+          <span id="runStatusBadge" class="status-badge">AGUARDANDO</span>
+        </div>
+
+        <div class="live-mirror-box">
+          <div class="saw-preview-box">
+            <img id="adminSawImg" src="/assets/saws/saw-01-classic-blood.png" alt="Serra ativa" class="pixel-art" />
+            <div class="saw-preview-meta">
+              <span class="saw-label">Serra da Run</span>
+              <strong id="adminSawName">Classic Blood</strong>
+              <button type="button" id="btnNextSaw" class="btn btn-sm btn-iron">Trocar Serra</button>
+            </div>
+          </div>
+
+          <div class="mirror-clock-box">
+            <div id="adminTimerDigits" class="mirror-digits">00:00.00</div>
+            <div id="adminActiveDuo" class="mirror-duo">Nenhuma dupla ativa</div>
+          </div>
+        </div>
+
+        <form id="startRunForm" class="duo-start-form" autocomplete="off">
+          <label for="runDuoInput" class="field-label">Nome da Dupla</label>
+          <div class="input-row">
+            <input
+              type="text"
+              id="runDuoInput"
+              class="iron-input"
+              placeholder="Ex: Hellawell"
+              maxlength="60"
+              list="adminDuosDatalist"
+              required
+            />
+            <button type="submit" id="btnStartRun" class="btn btn-ember">Iniciar Run</button>
+          </div>
+          <datalist id="adminDuosDatalist"></datalist>
+          <div id="runDuoHint" class="field-hint">Informe a dupla e clique em Iniciar Run.</div>
+        </form>
+
+        <div class="run-controls-row">
+          <button type="button" id="btnPauseResume" class="btn btn-iron" disabled>Pausar</button>
+          <button type="button" id="btnFinishRun" class="btn btn-emerald" disabled>Finalizar e Salvar</button>
+          <button type="button" id="btnResetRun" class="btn btn-outline-danger" disabled>Resetar Run</button>
+        </div>
+
+        <div class="shortcuts-note">
+          Atalhos: <kbd>Espaço</kbd> Pausar/Retomar &bull; <kbd>F9</kbd> Finalizar e Salvar
+        </div>
+
+        <div id="runFeedback" class="feedback-msg is-hidden" role="status"></div>
+      </section>
+
+      <!-- SECTION 2 & 3: RANKING CRUD + CSV -->
+      <section class="iron-panel rank-admin-panel" aria-label="Gerenciamento do Ranking">
+        <div class="panel-head">
+          <h2>Ranking Oficial (<span id="adminRankTotal">0</span>)</h2>
+          <div class="csv-actions">
+            <label class="btn btn-sm btn-iron file-upload-btn">
+              Importar CSV
+              <input type="file" id="csvFileInput" accept=".csv,text/csv" hidden />
+            </label>
+            <button type="button" id="btnExportCsv" class="btn btn-sm btn-iron">Exportar Backup CSV</button>
+            <button type="button" id="btnClearAll" class="btn btn-sm btn-outline-danger">Limpar Tudo</button>
+          </div>
+        </div>
+
+        <div id="crudFeedback" class="feedback-msg is-hidden" role="status"></div>
+
+        <!-- Manual Add -->
+        <form id="manualAddForm" class="manual-add-form" autocomplete="off">
+          <input
+            type="text"
+            id="manualNameInput"
+            class="iron-input"
+            placeholder="Nova dupla..."
+            maxlength="60"
+            required
+          />
+          <input
+            type="text"
+            id="manualTimeInput"
+            class="iron-input mono-input"
+            placeholder="MM:SS.cc (ex: 02:45.10)"
+            required
+          />
+          <input
+            type="number"
+            id="manualAttemptsInput"
+            class="iron-input mono-input"
+            min="1"
+            value="1"
+            title="Tentativas"
+          />
+          <button type="submit" class="btn btn-crimson">Adicionar</button>
+        </form>
+
+        <!-- Search -->
+        <div class="search-bar">
+          <input
+            type="search"
+            id="searchRankInput"
+            class="iron-input"
+            placeholder="Filtrar duplas cadastradas..."
+          />
+        </div>
+
+        <!-- Table -->
+        <div class="table-wrap">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th style="width: 56px;">#</th>
+                <th>Dupla</th>
+                <th style="width: 130px;">Tempo</th>
+                <th style="width: 96px;">Tent.</th>
+                <th style="width: 155px; text-align: right;">Ações</th>
+              </tr>
+            </thead>
+            <tbody id="adminTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- NATIVE DIALOG: Edit Entry -->
+  <dialog id="editDialog" class="iron-dialog">
+    <form id="editForm" method="dialog" class="dialog-body">
+      <div class="dialog-head">
+        <h3>Editar Registro</h3>
+        <button type="button" class="dialog-close" data-close-dialog="editDialog" aria-label="Fechar">&times;</button>
+      </div>
+      <input type="hidden" id="editIdInput" />
+      <label class="field-label" for="editNameInput">Nome da Dupla</label>
+      <input type="text" id="editNameInput" class="iron-input" maxlength="60" required />
+
+      <label class="field-label" for="editTimeInput">Tempo (MM:SS.cc)</label>
+      <input type="text" id="editTimeInput" class="iron-input mono-input" required />
+
+      <label class="field-label" for="editAttemptsInput">Tentativas</label>
+      <input type="number" id="editAttemptsInput" class="iron-input mono-input" min="1" required />
+
+      <div id="editError" class="feedback-msg is-error is-hidden"></div>
+
+      <div class="dialog-foot">
+        <button type="button" class="btn btn-iron" data-close-dialog="editDialog">Cancelar</button>
+        <button type="submit" class="btn btn-ember">Salvar Alterações</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- NATIVE DIALOG: Confirm Action -->
+  <dialog id="confirmDialog" class="iron-dialog">
+    <div class="dialog-body">
+      <div class="dialog-head">
+        <h3 id="confirmTitle">Confirmar Ação</h3>
+        <button type="button" class="dialog-close" data-close-dialog="confirmDialog" aria-label="Fechar">&times;</button>
+      </div>
+      <p id="confirmMessage" class="confirm-text"></p>
+      <div class="dialog-foot">
+        <button type="button" class="btn btn-iron" data-close-dialog="confirmDialog">Cancelar</button>
+        <button type="button" id="btnConfirmSubmit" class="btn btn-crimson">Confirmar</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="/vendor/gsap/gsap.min.js"></script>
+  <script src="/js/admin.js"></script>
+</body>
+</html>

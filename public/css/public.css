@@ -1,0 +1,807 @@
+:root {
+  --void: #090506;
+  --stone-deep: #110a0c;
+  --stone-plate: #180f12;
+  --iron-dark: #1d1f26;
+  --iron-mid: #434956;
+  --iron-edge: #6f7889;
+  --steel-bright: #dfe6ef;
+
+  --blood-deep: #4a070c;
+  --blood-mid: #8f1119;
+  --blood-crimson: #cf1b24;
+  --blood-glow: rgba(207, 27, 36, 0.34);
+
+  --ember: #f58a1f;
+  --gold: #ffd44d;
+  --bronze: #c67c48;
+  --bone: #f2e8d5;
+  --bone-dim: #9e9182;
+
+  --font-title: 'Cinzel', Georgia, serif;
+  --font-hud: 'Chakra Petch', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background-color: var(--void);
+  color: var(--bone);
+  font-family: var(--font-hud);
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Layered spatial background (no generic grids, no purple, no blur glass) */
+.dungeon-bg-keyart {
+  position: fixed;
+  inset: 0;
+  z-index: -3;
+  background: url('/assets/bg-dungeon.png') center center / cover no-repeat;
+  opacity: 0.14;
+  filter: saturate(0.75) contrast(1.1);
+  pointer-events: none;
+}
+
+.dungeon-bg-brick {
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  background: url('/assets/textures/dungeon-brick-tile.png') repeat;
+  background-size: 192px 192px;
+  image-rendering: pixelated;
+  opacity: 0.84;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+
+.dungeon-vignette {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(circle at 38% 50%, rgba(143, 17, 25, 0.14) 0%, rgba(9, 5, 6, 0.68) 62%, rgba(9, 5, 6, 0.96) 100%);
+  pointer-events: none;
+  transition: opacity 0.45s ease;
+}
+
+body[data-run-state='running'] .dungeon-vignette {
+  background:
+    radial-gradient(circle at 36% 50%, rgba(207, 27, 36, 0.24) 0%, rgba(9, 5, 6, 0.72) 56%, rgba(9, 5, 6, 0.98) 100%);
+}
+
+.pixel-art {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* Main viewport shell */
+.hud-shell {
+  position: relative;
+  width: 100%;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  padding: 0.75rem 1.4rem 1rem;
+  gap: 0.65rem;
+}
+
+@media (min-width: 1024px) {
+  .hud-shell {
+    height: 100vh;
+    overflow: hidden;
+  }
+}
+
+/* Top bar */
+.hud-topbar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-shrink: 0;
+  height: 46px;
+}
+
+.hud-logo {
+  height: 44px;
+  width: auto;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.9));
+}
+
+.hud-chain-span {
+  flex: 1;
+  height: 16px;
+  background: url('/assets/textures/iron-chain-h.png') repeat-x left center;
+  background-size: auto 16px;
+  image-rendering: pixelated;
+  opacity: 0.6;
+}
+
+/* Spatial Stage */
+.hud-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  perspective: 1200px;
+}
+
+@media (min-width: 1024px) {
+  .hud-stage {
+    flex-direction: row;
+    align-items: stretch;
+    gap: 1.25rem;
+  }
+}
+
+.timer-sanctum {
+  flex: 0.92 1 0%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  transition: flex-grow 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.rank-monolith {
+  flex: 1.08 1 0%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  transition: flex-grow 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Total Focus on Active Run */
+body[data-run-state='running'] .timer-sanctum,
+body[data-run-state='paused'] .timer-sanctum {
+  flex-grow: 1.48;
+}
+
+body[data-run-state='running'] .rank-monolith,
+body[data-run-state='paused'] .rank-monolith {
+  flex-grow: 0.92;
+}
+
+/* Forged Iron Beveled Frames */
+.sanctum-frame,
+.monolith-frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background:
+    linear-gradient(180deg, rgba(24, 15, 18, 0.96) 0%, rgba(12, 7, 9, 0.98) 100%);
+  border: 2px solid var(--iron-mid);
+  box-shadow:
+    inset 0 0 0 1px rgba(207, 27, 36, 0.2),
+    inset 0 24px 48px rgba(0, 0, 0, 0.65),
+    0 22px 44px rgba(0, 0, 0, 0.72);
+  clip-path: polygon(
+    14px 0,
+    calc(100% - 14px) 0,
+    100% 14px,
+    100% calc(100% - 14px),
+    calc(100% - 14px) 100%,
+    14px 100%,
+    0 calc(100% - 14px),
+    0 14px
+  );
+  padding: 1rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+}
+
+.sanctum-frame {
+  align-items: center;
+  justify-content: center;
+  gap: 0.85rem;
+  padding-bottom: 3.1rem; /* Safe room for QR corner when anchored bottom-left on desktop */
+}
+
+@media (max-width: 1023px) {
+  .sanctum-frame {
+    padding-bottom: 1.2rem;
+  }
+}
+
+body[data-run-state='running'] .sanctum-frame {
+  border-color: var(--blood-mid);
+  box-shadow:
+    inset 0 0 0 1px rgba(207, 27, 36, 0.45),
+    inset 0 0 80px rgba(143, 17, 25, 0.22),
+    0 24px 52px rgba(0, 0, 0, 0.85);
+}
+
+/* Iron corner rivets */
+.rivet {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  background: var(--iron-edge);
+  border: 1px solid var(--void);
+  z-index: 4;
+  pointer-events: none;
+}
+
+.rivet-tl { top: 8px; left: 8px; }
+.rivet-tr { top: 8px; right: 8px; }
+.rivet-bl { bottom: 8px; left: 8px; }
+.rivet-br { bottom: 8px; right: 8px; }
+
+/* Central Saw + Radial Dial */
+.dial-wrapper {
+  position: relative;
+  width: min(78vw, 370px);
+  aspect-ratio: 1 / 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (min-width: 1024px) {
+  .dial-wrapper {
+    width: clamp(300px, 49vh, 420px);
+  }
+
+  body[data-run-state='running'] .dial-wrapper,
+  body[data-run-state='paused'] .dial-wrapper {
+    width: clamp(360px, 62vh, 520px);
+  }
+}
+
+.dial-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  z-index: 1;
+  pointer-events: none;
+  filter: drop-shadow(0 14px 28px rgba(0, 0, 0, 0.85));
+}
+
+.dial-housing-outer {
+  fill: #0d0709;
+  stroke: var(--iron-mid);
+  stroke-width: 3;
+}
+
+.dial-housing-inner {
+  fill: #080405;
+  stroke: rgba(207, 27, 36, 0.28);
+  stroke-width: 2;
+}
+
+.dial-ticks {
+  fill: none;
+  stroke: rgba(242, 232, 213, 0.16);
+  stroke-width: 6;
+}
+
+.dial-track {
+  fill: none;
+  stroke: rgba(67, 73, 86, 0.32);
+  stroke-width: 13;
+}
+
+.dial-progress {
+  fill: none;
+  stroke: url(#bloodEmberGrad);
+  stroke-width: 13;
+  stroke-linecap: butt;
+  transform: rotate(-90deg);
+  transform-origin: 50% 50%;
+}
+
+body[data-run-state='paused'] .dial-progress {
+  stroke: var(--iron-edge);
+}
+
+body[data-run-state='finished'] .dial-progress {
+  stroke: url(#goldRecordGrad);
+}
+
+/* Spinning Saw Blade */
+.saw-rotor-wrap {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 74%;
+  height: 74%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.saw-blade {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transform-origin: 50% 50%;
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.9));
+}
+
+/* Forged Obsidian Timeplate centered over saw axle (NO blur glassmorphism) */
+.timeplate {
+  position: relative;
+  z-index: 3;
+  min-width: 54%;
+  max-width: 78%;
+  padding: 0.48rem 0.95rem 0.54rem;
+  background: rgba(9, 5, 6, 0.92);
+  border: 2px solid var(--iron-mid);
+  box-shadow:
+    inset 0 0 0 1px rgba(207, 27, 36, 0.35),
+    0 10px 24px rgba(0, 0, 0, 0.92);
+  clip-path: polygon(
+    10px 0,
+    calc(100% - 10px) 0,
+    100% 10px,
+    100% calc(100% - 10px),
+    calc(100% - 10px) 100%,
+    10px 100%,
+    0 calc(100% - 10px),
+    0 10px
+  );
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+body[data-run-state='running'] .timeplate {
+  border-color: var(--blood-crimson);
+  padding: 0.62rem 1.2rem 0.68rem;
+}
+
+body[data-run-state='finished'] .timeplate {
+  border-color: var(--ember);
+}
+
+.timeplate-status {
+  font-family: var(--font-hud);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--bone-dim);
+  margin-bottom: 0.12rem;
+}
+
+body[data-run-state='running'] .timeplate-status {
+  color: var(--blood-crimson);
+}
+
+body[data-run-state='paused'] .timeplate-status {
+  color: var(--steel-bright);
+}
+
+body[data-run-state='finished'] .timeplate-status {
+  color: var(--gold);
+}
+
+.timeplate-digits {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--bone);
+  text-shadow: 0 4px 12px rgba(0, 0, 0, 0.95);
+}
+
+.digits-main {
+  font-size: clamp(2.2rem, 3.8vw, 3.2rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  transition: font-size 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.digits-ms {
+  font-size: clamp(1.1rem, 1.8vw, 1.55rem);
+  font-weight: 700;
+  color: var(--ember);
+  margin-left: 2px;
+}
+
+@media (min-width: 1024px) {
+  body[data-run-state='running'] .digits-main,
+  body[data-run-state='paused'] .digits-main {
+    font-size: clamp(2.85rem, 4.9vw, 4.45rem);
+  }
+
+  body[data-run-state='running'] .digits-ms,
+  body[data-run-state='paused'] .digits-ms {
+    font-size: clamp(1.38rem, 2.2vw, 2rem);
+  }
+}
+
+.timeplate-duo {
+  margin-top: 0.28rem;
+  font-family: var(--font-title);
+  font-size: clamp(0.85rem, 1.25vw, 1.1rem);
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: var(--bone);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body[data-run-state='running'] .timeplate-duo {
+  font-size: clamp(1rem, 1.6vw, 1.38rem);
+  color: var(--gold);
+}
+
+/* Telemetry bar directly beneath dial */
+.run-telemetry {
+  min-height: 2.2rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.run-telemetry:empty {
+  display: none;
+}
+
+.telemetry-rank {
+  padding: 0.32rem 0.9rem;
+  background: var(--blood-deep);
+  border: 1px solid var(--blood-crimson);
+  color: var(--bone);
+  font-family: var(--font-hud);
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+}
+
+.telemetry-rank.is-podium {
+  background: linear-gradient(90deg, #5e2208, #8c370b);
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+.telemetry-rank:empty {
+  display: none;
+}
+
+.telemetry-delta {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--bone-dim);
+  letter-spacing: 0.03em;
+}
+
+.telemetry-delta:empty {
+  display: none;
+}
+
+/* Rank Monolith */
+.monolith-frame {
+  gap: 0.65rem;
+}
+
+.monolith-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-shrink: 0;
+}
+
+.monolith-title {
+  margin: 0;
+  font-family: var(--font-title);
+  font-size: clamp(1.35rem, 2vw, 1.85rem);
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: var(--bone);
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
+}
+
+.monolith-count {
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--ember);
+  padding: 0.16rem 0.55rem;
+  border: 1px solid var(--iron-mid);
+  background: var(--void);
+}
+
+.chain-divider {
+  height: 12px;
+  width: 100%;
+  flex-shrink: 0;
+  background: url('/assets/textures/iron-chain-h.png') repeat-x left center;
+  background-size: auto 12px;
+  image-rendering: pixelated;
+  opacity: 0.8;
+}
+
+/* Top 3 Podium */
+.podium-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+  flex-shrink: 0;
+}
+
+@media (max-width: 720px) {
+  .podium-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.podium-card {
+  position: relative;
+  background: var(--stone-deep);
+  border: 1px solid var(--iron-mid);
+  padding: 0.65rem 0.8rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.3rem;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+  min-height: 92px;
+}
+
+.podium-card.pos-1 {
+  border-color: var(--gold);
+  background: linear-gradient(165deg, rgba(245, 138, 31, 0.22) 0%, rgba(74, 7, 12, 0.25) 55%, var(--stone-deep) 100%);
+}
+
+.podium-card.pos-2 {
+  border-color: var(--steel-bright);
+  background: linear-gradient(165deg, rgba(223, 230, 239, 0.14) 0%, var(--stone-deep) 100%);
+}
+
+.podium-card.pos-3 {
+  border-color: var(--bronze);
+  background: linear-gradient(165deg, rgba(198, 124, 72, 0.16) 0%, var(--stone-deep) 100%);
+}
+
+.podium-card.is-live {
+  border: 2px solid var(--blood-crimson);
+  background: linear-gradient(165deg, rgba(207, 27, 36, 0.34) 0%, var(--stone-deep) 100%);
+}
+
+.podium-card.is-empty {
+  opacity: 0.4;
+  border-style: dashed;
+}
+
+.podium-pos {
+  font-family: var(--font-title);
+  font-size: 0.85rem;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+}
+
+.podium-card.pos-1 .podium-pos { color: var(--gold); }
+.podium-card.pos-2 .podium-pos { color: var(--steel-bright); }
+.podium-card.pos-3 .podium-pos { color: var(--bronze); }
+.podium-card.is-live .podium-pos { color: #ff6970; }
+
+.podium-name {
+  font-size: clamp(0.88rem, 1.2vw, 1.12rem);
+  font-weight: 700;
+  color: var(--bone);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body[data-run-state='running'] .podium-name,
+body[data-run-state='paused'] .podium-name {
+  font-size: clamp(0.76rem, 0.98vw, 1.02rem);
+}
+
+.podium-time {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(1.1rem, 1.55vw, 1.45rem);
+  font-weight: 800;
+  color: var(--bone);
+}
+
+.podium-card.pos-1 .podium-time { color: var(--gold); }
+
+/* Compact Ranks 4-15 */
+.rank-table {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-template-rows: repeat(6, minmax(0, 1fr));
+  gap: 0.38rem 0.65rem;
+}
+
+@media (max-width: 680px) {
+  .rank-table {
+    grid-template-columns: 1fr;
+    grid-auto-flow: row;
+    grid-template-rows: none;
+  }
+}
+
+/* When active run narrows the monolith on smaller desktops, stack cleanly so names never clip */
+@media (min-width: 1024px) and (max-width: 1460px) {
+  body[data-run-state='running'] .podium-row,
+  body[data-run-state='paused'] .podium-row {
+    gap: 0.45rem;
+  }
+
+  body[data-run-state='running'] .podium-card,
+  body[data-run-state='paused'] .podium-card {
+    min-height: 74px;
+    padding: 0.5rem 0.65rem;
+  }
+
+  body[data-run-state='running'] .rank-table,
+  body[data-run-state='paused'] .rank-table {
+    grid-template-columns: 1fr;
+    grid-auto-flow: row;
+    grid-template-rows: repeat(12, minmax(0, 1fr));
+    gap: 0.25rem;
+  }
+}
+
+.rank-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.32rem 0.7rem;
+  background: rgba(14, 9, 11, 0.9);
+  border-left: 3px solid var(--iron-mid);
+  border-bottom: 1px solid rgba(67, 73, 86, 0.25);
+  min-width: 0;
+}
+
+.rank-row.is-empty {
+  opacity: 0.35;
+}
+
+.rank-row.is-live {
+  background: linear-gradient(90deg, rgba(207, 27, 36, 0.34), rgba(14, 9, 11, 0.95));
+  border-left: 4px solid var(--blood-crimson);
+}
+
+.rank-row.is-pb-ref {
+  border-left-color: var(--ember);
+}
+
+.row-pos {
+  font-family: var(--font-mono);
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--bone-dim);
+  min-width: 2.1rem;
+  flex-shrink: 0;
+}
+
+.rank-row.is-live .row-pos {
+  color: #ff6970;
+}
+
+.row-name {
+  flex: 1;
+  min-width: 0;
+  font-size: clamp(0.86rem, 1.05vw, 1rem);
+  font-weight: 600;
+  color: var(--bone);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row-time {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(0.88rem, 1.1vw, 1.04rem);
+  font-weight: 800;
+  color: var(--ember);
+  flex-shrink: 0;
+}
+
+.rank-row.is-empty .row-time {
+  color: var(--bone-dim);
+}
+
+.rank-overflow {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.4rem 0.75rem;
+  background: rgba(207, 27, 36, 0.25);
+  border: 1px solid var(--blood-crimson);
+}
+
+.rank-overflow.is-hidden {
+  display: none;
+}
+
+/* Discreet Stylized QR Corner */
+.qr-corner {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.35rem 0.65rem 0.35rem 0.35rem;
+  background: rgba(12, 7, 9, 0.96);
+  border: 1px solid var(--iron-mid);
+  text-decoration: none;
+  color: var(--bone);
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+  align-self: flex-start;
+  z-index: 6;
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+@media (min-width: 1024px) {
+  .qr-corner {
+    position: absolute;
+    left: 2.15rem;
+    bottom: 1.55rem;
+  }
+}
+
+.qr-corner:hover {
+  border-color: var(--blood-crimson);
+  transform: translateY(-2px);
+}
+
+.qr-frame {
+  width: 56px;
+  height: 56px;
+  padding: 3px;
+  background: #efe6d5;
+  border: 1px solid var(--blood-mid);
+  flex-shrink: 0;
+}
+
+.qr-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.qr-handle {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--bone);
+}
+
+/* Reduced motion support */
+@media (prefers-reduced-motion: reduce) {
+  .timer-sanctum,
+  .rank-monolith,
+  .dial-wrapper,
+  .digits-main,
+  .dungeon-vignette,
+  .qr-corner {
+    transition: none !important;
+  }
+}

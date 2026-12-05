@@ -1,57 +1,106 @@
-# Dungeon Chained — Cronômetro & Ranking em Rede
+# Dungeon Chained — Speedrun Timer, Ranking & Admin
 
-Aplicação web em **uma única tela** construída com **Bootstrap 5** e **Node.js (Express)** para eventos e estandes do jogo **Dungeon Chained** (Mangosan Game Studio).
+Aplicação full-stack para cronometragem ao vivo, rotação dinâmica de serras pixel-art, leaderboard em tempo real (SSE), persistência em **SQLite**, painel administrativo autenticado em `/admin` e infraestrutura **Docker** pronta para VPS Ubuntu.
 
-## Funcionalidades
+## Arquitetura
 
-- **Fluxo rápido em tela única**: digite o nome da dupla, dê **Play**, acompanhe o **temporizador circular** com a serra do jogo girando e veja a **posição da dupla mudando em tempo real** no ranking.
-- **Ranking Top 15 grande**: destaque visual para o **Top 3 (pódio Ouro, Prata e Bronze)** e lista ampla do **4º ao 15º lugar**, pensada para leitura fácil em monitores e TVs de estande.
-- **Atualização automática de recorde pessoal**: se a dupla já estiver cadastrada (sem diferenciar maiúsculas/minúsculas), o ranking só é atualizado caso ela conclua em **menos tempo** do que o recorde anterior; caso contrário, o melhor tempo anterior é preservado.
-- **Sincronização em rede local (LAN)**: o servidor escuta em `0.0.0.0` e envia atualizações em tempo real (SSE) para todos os PCs e TVs conectados na mesma rede — incluindo espelhamento ao vivo da corrida ativa em telas secundárias.
-- **100% funcional offline na rede local**: Bootstrap 5, Bootstrap Icons e todos os assets do mídia kit são servidos diretamente pelo servidor local.
-- **Painel de Admin**: remova duplas do ranking, edite nomes/tempos, adicione tempos manualmente, exporte o ranking em CSV, limpe todo o ranking e consulte/copie o endereço IP da rede local.
+- **Tela Pública (`/`)**: HUD dark fantasy sem ruído visual com foco dinâmico na run ativa, serra giratória central + anel de progresso radial SVG, ranking Top 15 integrado e QR Code do Instagram (`@dungeonchained`).
+- **Painel Admin (`/admin`)**: Rota separada protegida por sessão HTTP-only no backend (`POST /api/admin/login`). Permite iniciar, pausar/retomar, finalizar e resetar runs em tempo real (sincronizando sem F5 via SSE), CRUD completo do ranking e importação/exportação de CSV.
+- **Rotação Automática de Serras**: O servidor lê dinamicamente os arquivos PNG/SVG/WebP/GIF em `public/assets/saws/` e alterna a lâmina a cada nova run ou reset sem repetir a anterior em sequência.
+- **Persistência SQLite (`better-sqlite3` em modo WAL)**: Armazena `rankings`, `app_state` (estado autoritativo do timer) e `admin_sessions`. No boot, executa seed idempotente de `dungeon-chained-ranking-2026-12-04.csv` sem duplicar registros.
 
-## Como rodar na rede local
+---
 
-Pré-requisito: [Node.js](https://nodejs.org/) 18+ instalado.
-
-**No Windows (mais rápido):** dê um duplo clique em `iniciar-na-rede.bat` (ele instala as dependências na primeira vez e já inicia o servidor mostrando o IP da rede).
-
-**Ou pelo terminal (Windows / Linux / macOS):**
+## Desenvolvimento Local (Node.js 22+)
 
 ```bash
+cp .env.example .env
 npm install
+npm run seed      # opcional: importa o CSV manualmente (idempotente)
 npm start
 ```
 
-Ao iniciar, o terminal exibirá o endereço local e os endereços na rede local, por exemplo:
+- Tela Pública: `http://localhost:3000/`
+- Painel Admin: `http://localhost:3000/admin`
 
-```text
-Local:  http://localhost:3000
-Rede:   http://192.168.1.42:3000
-```
+### Adicionar ou trocar sprites de serras
 
-Abra o endereço `http://<IP-DO-SERVIDOR>:3000` em qualquer outro PC, notebook, tablet ou TV conectada na mesma rede Wi-Fi/cabo.
+Coloque os arquivos `.png` (ou `.webp`/`.svg`) dentro de `public/assets/saws/`. Todas as lâminas da pasta entram automaticamente no sorteio sem repetição consecutiva.
 
-### Opções via variáveis de ambiente
+---
 
-- `PORT`: altera a porta do servidor (padrão: `3000`).
-- `ADMIN_PIN`: opcional — define um PIN para proteger as ações do painel de Admin.
+## Deploy na VPS Ubuntu Server com Docker
 
-Exemplo no Windows (PowerShell):
-
-```powershell
-$env:PORT="8080"; $env:ADMIN_PIN="1234"; npm start
-```
-
-Exemplo no Linux/macOS:
+### 1. Instalar Docker Engine e Compose (se ainda não tiver)
 
 ```bash
-PORT=8080 ADMIN_PIN=1234 npm start
+curl -fsSL https://get.docker.com | sh
+sudo usermod -aG docker $USER
+newgrp docker
 ```
 
-> **Dica no Windows:** na primeira vez que rodar, permita o acesso do Node.js na **Rede Privada** quando o Firewall do Windows solicitar, para que os demais PCs da rede consigam acessar o servidor.
+### 2. Clonar projeto, configurar `.env` e subir em produção
 
-## Persistência dos dados
+```bash
+git clone https://github.com/byKoro/rank-dungeon.git
+cd rank-dungeon
+cp .env.example .env
+# Edite o .env se desejar alterar porta ou senha (mantenha aspas simples em ADMIN_PASSWORD='#Mangosa2026')
+nano .env
 
-Os tempos salvos ficam armazenados automaticamente em `data/rankings.json` (com escrita atômica para evitar corrupção em quedas de energia).
+docker compose up -d --build
+docker compose ps
+docker compose logs -f
+```
+
+> **Atenção ao `.env`:** como a senha começa com `#`, mantenha sempre aspas simples (`ADMIN_PASSWORD='#Mangosa2026'`) para que não seja tratada como comentário.
+
+---
+
+## Exposição Segura com HTTPS (Escolha 1 opção)
+
+Quando servir atrás de HTTPS, ajuste no `.env` e recrie o container:
+
+```env
+COOKIE_SECURE=true
+TRUST_PROXY=true
+```
+
+```bash
+docker compose up -d
+```
+
+### Opção A — Caddy (Mais simples, HTTPS automático Let's Encrypt + SSE nativo)
+
+```caddyfile
+ranking.seudominio.com {
+    reverse_proxy 127.0.0.1:3000
+}
+```
+
+### Opção B — Nginx + Certbot (Atenção ao `proxy_buffering off` para SSE)
+
+```nginx
+server {
+    listen 80;
+    server_name ranking.seudominio.com;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 3600s;
+    }
+}
+```
+
+### Opção C — Cloudflare Tunnel (Sem abrir portas no roteador/firewall da VPS caseira)
+
+```bash
+cloudflared tunnel run --url http://127.0.0.1:3000 seu-tunel
+```

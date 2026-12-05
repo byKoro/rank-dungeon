@@ -1,490 +1,176 @@
 <!DOCTYPE html>
-<html lang="pt-BR" data-bs-theme="dark">
+<html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Dungeon Chained — Cronômetro &amp; Ranking Oficial</title>
-  <meta name="description" content="Cronômetro circular em tempo real e ranking dinâmico Top 15 em rede local para Dungeon Chained, da Mangosan Game Studio." />
-  <link rel="icon" type="image/png" href="/assets/icone-serra.png" />
+  <title>Dungeon Chained — Speedrun &amp; Ranking</title>
+  <meta name="description" content="Cronômetro e ranking oficial de Dungeon Chained." />
+  <link rel="icon" type="image/png" href="/assets/saws/saw-01-classic-blood.png" />
 
-  <!-- Bootstrap 5.3 & Bootstrap Icons served locally for offline LAN reliability -->
-  <link rel="stylesheet" href="/vendor/bootstrap/css/bootstrap.min.css" />
-  <link rel="stylesheet" href="/vendor/bootstrap-icons/bootstrap-icons.min.css" />
-
-  <!-- Optional online display fonts with crisp local fallbacks -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=JetBrains+Mono:wght@600;700;800&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-
-  <link rel="stylesheet" href="/css/styles.css" />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Cinzel:wght@700;800;900&family=JetBrains+Mono:wght@700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/css/public.css" />
 </head>
-<body>
-  <div class="dc-app-shell container-fluid">
-    <!-- Top Header -->
-    <header class="dc-header">
-      <div class="dc-brand-group">
-        <img
-          src="/assets/logo-dungeon-chained.png"
-          alt="Dungeon Chained"
-          class="dc-logo-main"
-        />
-        <div class="dc-brand-divider d-none d-sm-block"></div>
-        <div class="dc-brand-meta">
-          <h1 class="dc-brand-title">Ranking Oficial</h1>
-          <span class="dc-brand-sub">Desafio de Tempo &bull; Co-op 2 Jogadores</span>
-        </div>
-      </div>
+<body data-run-state="idle">
+  <!-- Deep Layered Dungeon Atmosphere (Z-layers) -->
+  <div class="dungeon-bg-keyart" aria-hidden="true"></div>
+  <div class="dungeon-bg-brick" aria-hidden="true"></div>
+  <div class="dungeon-vignette" aria-hidden="true"></div>
 
-      <div class="dc-header-actions">
-        <button
-          type="button"
-          id="btnNetworkBadge"
-          class="dc-net-badge"
-          title="Clique para ver ou copiar o endereço na rede local"
-        >
-          <span class="dc-net-dot" aria-hidden="true"></span>
-          <span id="networkStatusText">Sincronizado na rede</span>
-        </button>
-
-        <button
-          type="button"
-          id="btnOpenAdmin"
-          class="btn btn-dc-admin"
-          aria-controls="adminOffcanvas"
-        >
-          <i class="bi bi-shield-lock-fill"></i>
-          <span>Admin</span>
-        </button>
-
-        <img
-          src="/assets/logo-mangosan.png"
-          alt="Mangosan Game Studio"
-          title="Mangosan Game Studio"
-          class="dc-studio-logo d-none d-md-block"
-        />
-      </div>
+  <div class="hud-shell">
+    <!-- Compact Top Anchor Bar (Logo + Discreet QR on smaller screens, QR anchored bottom-left on desktop) -->
+    <header class="hud-topbar">
+      <img
+        src="/assets/logo-dungeon-chained.png"
+        alt="Dungeon Chained"
+        class="hud-logo"
+      />
+      <div class="hud-chain-span" aria-hidden="true"></div>
     </header>
 
-    <!-- Main Single-Screen Workspace -->
-    <main class="dc-workspace">
-      <div class="row g-3">
-        <!-- LEFT COLUMN: Duo Input + Circular Timer + Controls -->
-        <section class="col-12 col-lg-5 col-xl-4 d-flex flex-column" aria-label="Cronômetro da dupla">
-          <div class="dc-panel dc-control-panel">
-            <!-- Duo Name Form -->
-            <form id="duoForm" autocomplete="off" novalidate>
-              <label for="duoNameInput" class="dc-duo-form-label">
-                <span><i class="bi bi-people-fill me-1 text-warning"></i>Nome da Dupla</span>
-                <span id="duoAttemptsTag" class="small text-secondary"></span>
-              </label>
-              <input
-                type="text"
-                id="duoNameInput"
-                class="form-control dc-duo-input"
-                placeholder="Ex: Yuri &amp; Rodrigo"
-                maxlength="60"
-                list="duosDatalist"
-                required
+    <!-- Primary Spatial Stage -->
+    <main class="hud-stage" id="hudStage">
+      <!-- CENTRAL TIMER SANCTUM -->
+      <section class="timer-sanctum" id="timerSanctum" aria-label="Cronômetro da Run">
+        <div class="sanctum-frame">
+          <span class="rivet rivet-tl" aria-hidden="true"></span>
+          <span class="rivet rivet-tr" aria-hidden="true"></span>
+          <span class="rivet rivet-bl" aria-hidden="true"></span>
+          <span class="rivet rivet-br" aria-hidden="true"></span>
+
+          <div class="dial-wrapper" id="dialWrapper">
+            <!-- Outer Radial Progress SVG -->
+            <svg
+              class="dial-svg"
+              viewBox="0 0 420 420"
+              role="img"
+              aria-label="Anel de progresso do cronômetro"
+            >
+              <defs>
+                <linearGradient id="bloodEmberGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#ff3b45" />
+                  <stop offset="48%" stop-color="#c81a24" />
+                  <stop offset="82%" stop-color="#f58a1f" />
+                  <stop offset="100%" stop-color="#ffd44d" />
+                </linearGradient>
+                <linearGradient id="goldRecordGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#ffd44d" />
+                  <stop offset="55%" stop-color="#f58a1f" />
+                  <stop offset="100%" stop-color="#c81a24" />
+                </linearGradient>
+              </defs>
+
+              <!-- Recessed iron housing -->
+              <circle cx="210" cy="210" r="202" class="dial-housing-outer" />
+              <circle cx="210" cy="210" r="172" class="dial-housing-inner" />
+
+              <!-- 60 radial notches -->
+              <circle
+                cx="210"
+                cy="210"
+                r="175"
+                class="dial-ticks"
+                stroke-dasharray="2.5 15.826"
               />
-              <datalist id="duosDatalist"></datalist>
-              <div id="existingDuoHint" class="dc-existing-hint">
-                <i class="bi bi-info-circle"></i>
-                <span>Digite o nome da dupla e clique em Play para começar.</span>
-              </div>
-            </form>
 
-            <!-- Circular Timer -->
-            <div class="dc-timer-stage">
-              <div id="timerRingWrap" class="dc-timer-ring-wrap">
-                <div class="dc-saw-crest" title="Dungeon Chained">
-                  <img
-                    src="/assets/icone-serra.png"
-                    alt="Serra circular"
-                    class="pixel-art"
-                  />
-                </div>
+              <!-- Progress track -->
+              <circle cx="210" cy="210" r="188" class="dial-track" />
 
-                <svg
-                  class="dc-timer-svg"
-                  viewBox="0 0 320 320"
-                  role="img"
-                  aria-label="Temporizador circular"
-                >
-                  <defs>
-                    <linearGradient id="dcEmberGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-                      <stop offset="0%" stop-color="#ffd66b" />
-                      <stop offset="50%" stop-color="#ffb938" />
-                      <stop offset="85%" stop-color="#f06319" />
-                      <stop offset="100%" stop-color="#d42b34" />
-                    </linearGradient>
-                  </defs>
+              <!-- Dynamic radial progress arc -->
+              <circle
+                id="dialProgressArc"
+                cx="210"
+                cy="210"
+                r="188"
+                class="dial-progress"
+                stroke-dasharray="1181.239"
+                stroke-dashoffset="1181.239"
+              />
+            </svg>
 
-                  <circle cx="160" cy="160" r="144" class="dc-ring-bg-plate" />
-                  <circle cx="160" cy="160" r="122" class="dc-ring-ticks" stroke-dasharray="2 10.776" />
-                  <circle cx="160" cy="160" r="136" class="dc-ring-track" />
-                  <circle
-                    id="timerProgressArc"
-                    cx="160"
-                    cy="160"
-                    r="136"
-                    class="dc-ring-progress"
-                    stroke-dasharray="854.513"
-                    stroke-dashoffset="854.513"
-                  />
-                </svg>
-
-                <div class="dc-timer-center">
-                  <div id="timerStatusLabel" class="dc-timer-status">PRONTO</div>
-
-                  <div class="dc-timer-digits" aria-live="off">
-                    <span id="timerDigitsMain" class="dc-digits-main">00:00</span>
-                    <span id="timerDigitsMs" class="dc-digits-ms">.00</span>
-                  </div>
-
-                  <div id="timerDuoDisplay" class="dc-timer-duo-name">Aguardando dupla...</div>
-
-                  <div id="liveRankPill" class="dc-live-rank-pill">
-                    <i class="bi bi-trophy-fill"></i>
-                    <span id="liveRankPillText">Sem corrida ativa</span>
-                  </div>
-
-                  <div id="livePaceSub" class="dc-live-pace-sub"></div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Result Notification Banner -->
-            <div id="resultBanner" class="dc-result-banner d-none" role="status" aria-live="polite">
-              <div id="resultBannerText" class="d-flex align-items-center gap-2"></div>
-              <button
-                type="button"
-                id="btnCloseResultBanner"
-                class="btn-close btn-close-white btn-sm"
-                aria-label="Fechar aviso"
-              ></button>
-            </div>
-
-            <!-- Action Controls -->
-            <div class="dc-controls-stack">
-              <button
-                type="button"
-                id="btnPlay"
-                class="btn btn-dc-play w-100"
-              >
-                <i class="bi bi-play-fill me-1"></i>
-                <span>Play — Iniciar Tempo</span>
-              </button>
-
-              <button
-                type="button"
-                id="btnFinish"
-                class="btn btn-dc-finish w-100 d-none"
-              >
-                <i class="bi bi-flag-fill me-1"></i>
-                <span>Finalizar e Salvar no Rank</span>
-              </button>
-
-              <div id="runningSecondaryActions" class="row g-2 d-none">
-                <div class="col-6">
-                  <button
-                    type="button"
-                    id="btnPauseResume"
-                    class="btn btn-dc-secondary w-100"
-                  >
-                    <i class="bi bi-pause-fill me-1"></i>
-                    <span id="pauseResumeLabel">Pausar</span>
-                  </button>
-                </div>
-                <div class="col-6">
-                  <button
-                    type="button"
-                    id="btnCancelRun"
-                    class="btn btn-dc-cancel w-100"
-                  >
-                    <i class="bi bi-x-lg me-1"></i>
-                    <span>Cancelar</span>
-                  </button>
-                </div>
-              </div>
-
-              <div class="dc-shortcuts-bar">
-                <span><kbd>Enter</kbd> Iniciar</span>
-                <span><kbd>Espaço</kbd> Pausar</span>
-                <span><kbd>F9</kbd> Finalizar</span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <!-- RIGHT COLUMN: BIG TOP 15 RANKING (TOP 3 HIGHLIGHTED + 4 TO 15) -->
-        <section class="col-12 col-lg-7 col-xl-8 d-flex flex-column" aria-label="Ranking Top 15">
-          <div class="dc-panel dc-rank-panel">
-            <div class="dc-rank-header">
-              <div class="dc-rank-heading">
-                <i class="bi bi-award-fill fs-3 text-warning"></i>
-                <h2>Top 15 &mdash; Menores Tempos</h2>
-                <span id="totalRankCount" class="dc-rank-count-pill">0 duplas</span>
-              </div>
-
+            <!-- Rotating Saw Blade (centerpiece) -->
+            <div class="saw-rotor-wrap" id="sawRotorWrap">
               <img
-                src="/assets/elenco.png"
-                alt="Personagens de Dungeon Chained"
-                class="dc-cast-strip pixel-art d-none d-xl-block"
+                id="sawBladeImg"
+                src="/assets/saws/saw-01-classic-blood.png"
+                alt="Serra circular"
+                class="saw-blade pixel-art"
               />
             </div>
 
-            <!-- TOP 3 PODIUM (Em Destaque!) -->
-            <div id="podiumGrid" class="row g-3 dc-podium-grid">
-              <!-- Rendered dynamically by rank.js -->
-            </div>
-
-            <!-- POSITIONS 4 TO 15 (2-Column Large List) -->
-            <div class="dc-list-area">
-              <div class="row g-3 dc-list-grid">
-                <div class="col-12 col-md-6">
-                  <div id="rankListLeft" class="dc-list-col">
-                    <!-- Positions 4 to 9 -->
-                  </div>
-                </div>
-                <div class="col-12 col-md-6">
-                  <div id="rankListRight" class="dc-list-col">
-                    <!-- Positions 10 to 15 -->
-                  </div>
-                </div>
+            <!-- Forged Obsidian Timeplate centered over saw axle -->
+            <div class="timeplate" id="timeplate">
+              <div class="timeplate-status" id="timerStatus">AGUARDANDO</div>
+              <div class="timeplate-digits" aria-live="off">
+                <span class="digits-main" id="digitsMain">00:00</span><span class="digits-ms" id="digitsMs">.00</span>
               </div>
-
-              <!-- Live Overflow Strip when active duo is outside Top 15 -->
-              <div id="overflowLiveBar" class="dc-overflow-live-bar d-none">
-                <div class="d-flex align-items-center gap-2 min-w-0">
-                  <span id="overflowLivePos" class="badge text-bg-danger fs-6">#16</span>
-                  <span class="dc-live-tag">AO VIVO</span>
-                  <strong id="overflowLiveName" class="text-truncate fs-5"></strong>
-                </div>
-                <span id="overflowLiveTime" class="dc-row-time fs-4">00:00.00</span>
-              </div>
+              <div class="timeplate-duo" id="timerDuo">&mdash;</div>
             </div>
           </div>
-        </section>
-      </div>
+
+          <!-- Active / Finished Rank Telemetry (only visible when needed) -->
+          <div class="run-telemetry" id="runTelemetry">
+            <span class="telemetry-rank" id="telemetryRank"></span>
+            <span class="telemetry-delta" id="telemetryDelta"></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- INTEGRATED TOP 15 LEADERBOARD -->
+      <section class="rank-monolith" id="rankMonolith" aria-label="Ranking Top 15">
+        <div class="monolith-frame">
+          <span class="rivet rivet-tl" aria-hidden="true"></span>
+          <span class="rivet rivet-tr" aria-hidden="true"></span>
+          <span class="rivet rivet-bl" aria-hidden="true"></span>
+          <span class="rivet rivet-br" aria-hidden="true"></span>
+
+          <div class="monolith-head">
+            <h1 class="monolith-title">RANKING</h1>
+            <span class="monolith-count" id="rankTotal">0</span>
+          </div>
+
+          <div class="chain-divider" aria-hidden="true"></div>
+
+          <!-- Top 3 Podium -->
+          <div class="podium-row" id="podiumRow"></div>
+
+          <!-- Positions 4 to 15 -->
+          <div class="rank-table" id="rankTable"></div>
+
+          <!-- Live runner outside Top 15 -->
+          <div class="rank-overflow is-hidden" id="rankOverflow">
+            <span class="row-pos" id="overflowPos">#16</span>
+            <span class="row-name" id="overflowName"></span>
+            <span class="row-time" id="overflowTime">00:00.00</span>
+          </div>
+        </div>
+      </section>
     </main>
+
+    <!-- Discreet Stylized Instagram QR Code Corner -->
+    <a
+      href="https://www.instagram.com/dungeonchained/"
+      target="_blank"
+      rel="noopener noreferrer"
+      class="qr-corner"
+      aria-label="Instagram @dungeonchained"
+    >
+      <div class="qr-frame">
+        <img
+          src="/api/qr-instagram"
+          alt="QR Code @dungeonchained"
+          class="qr-img"
+        />
+      </div>
+      <span class="qr-handle">@dungeonchained</span>
+    </a>
   </div>
 
-  <!-- ADMIN OFFCANVAS PANEL -->
-  <div
-    class="offcanvas offcanvas-end dc-offcanvas"
-    tabindex="-1"
-    id="adminOffcanvas"
-    aria-labelledby="adminOffcanvasLabel"
-  >
-    <div class="offcanvas-header">
-      <h2 class="offcanvas-title fs-5" id="adminOffcanvasLabel">
-        <i class="bi bi-shield-lock-fill me-2"></i>Painel de Admin
-      </h2>
-      <button
-        type="button"
-        class="btn-close btn-close-white"
-        data-bs-dismiss="offcanvas"
-        aria-label="Fechar"
-      ></button>
-    </div>
-
-    <div class="offcanvas-body d-flex flex-column gap-3">
-      <!-- Optional PIN Gate (only shown when ADMIN_PIN is configured on server) -->
-      <div id="adminPinGate" class="dc-admin-card d-none">
-        <h3 class="h6 text-warning text-uppercase mb-2">Autenticação Necessária</h3>
-        <p class="small text-secondary mb-3">
-          O servidor foi iniciado com <code>ADMIN_PIN</code>. Informe o PIN para gerenciar o ranking.
-        </p>
-        <form id="adminPinForm" class="d-flex gap-2">
-          <input
-            type="password"
-            id="adminPinInput"
-            class="form-control dc-admin-input"
-            placeholder="Digite o PIN..."
-            required
-          />
-          <button type="submit" class="btn btn-warning fw-bold px-3">Entrar</button>
-        </form>
-        <div id="adminPinError" class="small text-danger mt-2 d-none"></div>
-      </div>
-
-      <!-- Admin Content -->
-      <div id="adminMainContent" class="d-flex flex-column gap-3">
-        <!-- LAN Network Info -->
-        <div class="dc-admin-card">
-          <div class="d-flex align-items-center justify-content-between mb-2">
-            <h3 class="h6 text-warning text-uppercase mb-0">
-              <i class="bi bi-wifi me-1"></i>Acesso na Rede Local
-            </h3>
-            <span id="adminClientsBadge" class="badge text-bg-dark border border-secondary">
-              1 PC conectado
-            </span>
-          </div>
-          <p class="small text-secondary mb-2">
-            Abra um dos endereços abaixo nos outros PCs ou TVs conectados na mesma rede:
-          </p>
-          <div id="adminLanUrls" class="d-flex flex-column gap-2"></div>
-        </div>
-
-        <!-- Quick Manual Entry (Collapsible) -->
-        <div class="dc-admin-card">
-          <button
-            class="btn btn-sm btn-outline-warning w-100 d-flex align-items-center justify-content-between"
-            type="button"
-            data-bs-toggle="collapse"
-            data-bs-target="#manualAddCollapse"
-            aria-expanded="false"
-            aria-controls="manualAddCollapse"
-          >
-            <span><i class="bi bi-plus-circle me-1"></i>Adicionar tempo manualmente</span>
-            <i class="bi bi-chevron-down"></i>
-          </button>
-          <div class="collapse mt-3" id="manualAddCollapse">
-            <form id="adminManualAddForm" class="row g-2">
-              <div class="col-7">
-                <input
-                  type="text"
-                  id="manualDuoName"
-                  class="form-control form-control-sm dc-admin-input"
-                  placeholder="Nome da dupla"
-                  maxlength="60"
-                  required
-                />
-              </div>
-              <div class="col-5">
-                <input
-                  type="text"
-                  id="manualDuoTime"
-                  class="form-control form-control-sm dc-admin-input"
-                  placeholder="MM:SS.cc (ex: 02:15.40)"
-                  required
-                />
-              </div>
-              <div class="col-12 d-flex justify-content-end">
-                <button type="submit" class="btn btn-sm btn-warning fw-bold">
-                  <i class="bi bi-check2 me-1"></i>Salvar no Rank
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-
-        <!-- Manage All Entries -->
-        <div class="dc-admin-card flex-grow-1 d-flex flex-column gap-2">
-          <div class="d-flex align-items-center justify-content-between gap-2">
-            <h3 class="h6 text-warning text-uppercase mb-0">
-              <i class="bi bi-list-ol me-1"></i>Duplas no Ranking
-            </h3>
-            <span id="adminTotalBadge" class="badge text-bg-secondary">0</span>
-          </div>
-
-          <div class="input-group input-group-sm">
-            <span class="input-group-text bg-dark border-secondary text-secondary">
-              <i class="bi bi-search"></i>
-            </span>
-            <input
-              type="search"
-              id="adminSearchInput"
-              class="form-control dc-admin-input"
-              placeholder="Buscar dupla para remover ou editar..."
-            />
-          </div>
-
-          <div id="adminFeedback" class="small d-none"></div>
-
-          <div class="table-responsive" style="max-height: 44vh;">
-            <table class="table table-sm table-hover align-middle dc-admin-table">
-              <thead>
-                <tr>
-                  <th style="width: 48px;">#</th>
-                  <th>Dupla</th>
-                  <th style="width: 102px;">Tempo</th>
-                  <th class="text-end" style="width: 96px;">Ações</th>
-                </tr>
-              </thead>
-              <tbody id="adminRankTableBody">
-                <!-- Filled dynamically by admin.js -->
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- Export & Danger Zone -->
-        <div class="dc-admin-card d-flex flex-wrap gap-2 justify-content-between align-items-center">
-          <button type="button" id="btnExportCsv" class="btn btn-sm btn-outline-light">
-            <i class="bi bi-download me-1"></i>Exportar CSV
-          </button>
-
-          <button
-            type="button"
-            id="btnClearAllRank"
-            class="btn btn-sm btn-outline-danger"
-          >
-            <i class="bi bi-trash3-fill me-1"></i>Limpar Todo o Rank
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL: Edit Ranking Entry -->
-  <div class="modal fade dc-modal" id="editEntryModal" tabindex="-1" aria-labelledby="editEntryModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h3 class="modal-title fs-5 text-warning" id="editEntryModalLabel">
-            <i class="bi bi-pencil-square me-2"></i>Editar Registro
-          </h3>
-          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
-        </div>
-        <form id="editEntryForm">
-          <div class="modal-body d-flex flex-column gap-3">
-            <input type="hidden" id="editEntryId" />
-            <div>
-              <label for="editEntryName" class="form-label small text-uppercase text-secondary">Nome da Dupla</label>
-              <input type="text" id="editEntryName" class="form-control dc-admin-input" maxlength="60" required />
-            </div>
-            <div>
-              <label for="editEntryTime" class="form-label small text-uppercase text-secondary">Tempo (MM:SS.cc)</label>
-              <input type="text" id="editEntryTime" class="form-control dc-admin-input font-monospace" required />
-            </div>
-            <div id="editEntryError" class="small text-danger d-none"></div>
-          </div>
-          <div class="modal-footer">
-            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
-            <button type="submit" class="btn btn-warning fw-bold">Salvar Alterações</button>
-          </div>
-        </form>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL: Confirm Delete / Clear All -->
-  <div class="modal fade dc-modal" id="confirmActionModal" tabindex="-1" aria-labelledby="confirmActionTitle" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h3 class="modal-title fs-5 text-danger" id="confirmActionTitle">Confirmar Remoção</h3>
-          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
-        </div>
-        <div class="modal-body">
-          <p id="confirmActionMessage" class="mb-0"></p>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
-          <button type="button" id="btnConfirmAction" class="btn btn-danger fw-bold">Remover</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Local Bootstrap 5.3 JS Bundle -->
-  <script src="/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
-
-  <!-- App Modules -->
-  <script src="/js/timer.js"></script>
-  <script src="/js/rank.js"></script>
-  <script src="/js/admin.js"></script>
-  <script src="/js/app.js"></script>
+  <script src="/vendor/gsap/gsap.min.js"></script>
+  <script src="/js/public.js"></script>
 </body>
 </html>

@@ -1,0 +1,26 @@
+services:
+  rank-dungeon:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: dungeon-chained-rank
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      PORT: "3000"
+      HOST: "0.0.0.0"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-#Mangosa2026}"
+      DB_PATH: "${DB_PATH:-/app/data/dungeon-chained.db}"
+      SEED_CSV_PATH: "${SEED_CSV_PATH:-/app/dungeon-chained-ranking-2026-12-04.csv}"
+      AUTO_SEED_CSV: "${AUTO_SEED_CSV:-true}"
+      COOKIE_SECURE: "${COOKIE_SECURE:-false}"
+      TRUST_PROXY: "${TRUST_PROXY:-true}"
+      SESSION_TTL_HOURS: "${SESSION_TTL_HOURS:-24}"
+    volumes:
+      - dungeon_data:/app/data
+      # Opcional: monte sprites de serras extras da sua maquina/VPS dentro do container:
+      # - ./custom-saws:/app/public/assets/saws:ro
+
+volumes:
+  dungeon_data:
