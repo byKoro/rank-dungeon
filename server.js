@@ -36,6 +36,7 @@ const { cleanDisplayName, parseRankingCsv, serializeRankingCsv } = require('./sr
 const { listSaws, pickNextSaw } = require('./src/saws');
 const {
   getDb,
+  normalizePairingCode,
   listRankings,
   recordRunResult,
   createManualRanking,
@@ -43,9 +44,15 @@ const {
   deleteRanking,
   clearRankings,
   importCsvRows,
-  getAppState,
-  updateAppState,
-  getRunSnapshot,
+  listTimers,
+  getTimerByCode,
+  getDefaultTimer,
+  resolveTimer,
+  createTimer,
+  renameTimer,
+  regenerateTimerCode,
+  deleteTimer,
+  updateTimerState,
 } = require('./src/db');
 const { meHandler, loginHandler, logoutHandler, requireAdmin } = require('./src/auth');
 const { seedFromCsv } = require('./scripts/seed-csv');
@@ -89,13 +96,18 @@ function broadcast(event, data) {
   }
 }
 
-function broadcastRunUpdated(runSnapshot) {
-  const run = runSnapshot || getRunSnapshot();
-  broadcast('run_updated', {
+function broadcastTimersUpdated(changedTimer = null) {
+  const timers = listTimers();
+  const run = changedTimer || timers.find((t) => t.isDefault) || timers[0] || null;
+  const payload = {
+    timers,
+    changedTimerId: changedTimer?.id || null,
     run,
     saws: listSaws(),
     serverTime: Date.now(),
-  });
+  };
+  broadcast('timers_updated', payload);
+  broadcast('run_updated', payload);
 }
 
 function broadcastRankingsUpdated(entries, lastEvent = null) {
@@ -144,45 +156,77 @@ app.get('/admin', (_req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'admin.html'));
 });
 
+app.get('/pair', (_req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'pair.html'));
+});
+
+app.get('/t/:code', (req, res) => {
+  const code = normalizePairingCode(req.params.code);
+  if (!code) {
+    return res.redirect(302, '/pair');
+  }
+  return res.redirect(302, `/?code=${encodeURIComponent(code)}`);
+});
+
 // Public API routes
 app.get('/api/health', (_req, res) => {
   const entries = listRankings();
-  const run = getRunSnapshot();
+  const timers = listTimers();
+  const def = timers.find((t) => t.isDefault) || timers[0];
+  const activeRunsCount = timers.filter((t) => t.status === 'running' || t.status === 'paused').length;
   const saws = listSaws();
   res.json({
     ok: true,
     db: 'sqlite',
     rankingsCount: entries.length,
-    activeStatus: run.status,
+    activeStatus: def ? def.status : 'idle',
+    activeRunsCount,
+    timersCount: timers.length,
     sawsCount: saws.length,
     uptimeSec: Math.round(process.uptime()),
   });
 });
 
-function buildStatePayload() {
+function buildStatePayload(query = {}) {
   const entries = listRankings();
+  const timers = listTimers();
+  const hasExplicit = Boolean(query.code || query.timerId);
+  const resolved = hasExplicit
+    ? resolveTimer({ timerId: query.timerId, code: query.code })
+    : timers.find((t) => t.isDefault) || timers[0] || null;
+
   return {
     entries,
     total: entries.length,
-    run: getRunSnapshot(),
+    timers,
+    run: resolved,
+    pairedNotFound: Boolean(hasExplicit && !resolved),
     saws: listSaws(),
     serverTime: Date.now(),
   };
 }
 
-app.get('/api/state', (_req, res) => {
-  res.json(buildStatePayload());
+app.get('/api/state', (req, res) => {
+  res.json(buildStatePayload({ code: req.query?.code, timerId: req.query?.timerId }));
 });
 
-app.get('/api/rankings', (_req, res) => {
-  res.json(buildStatePayload());
+app.get('/api/rankings', (req, res) => {
+  res.json(buildStatePayload({ code: req.query?.code, timerId: req.query?.timerId }));
 });
 
-app.get('/api/saws', (_req, res) => {
-  const run = getRunSnapshot();
+app.get('/api/timers/pair/:code', (req, res) => {
+  const timer = getTimerByCode(req.params.code);
+  if (!timer) {
+    return res.status(404).json({ error: 'Código de pareamento não encontrado.' });
+  }
+  return res.json({ ok: true, timer });
+});
+
+app.get('/api/saws', (req, res) => {
+  const timer = resolveTimer({ timerId: req.query?.timerId, code: req.query?.code }) || getDefaultTimer();
   res.json({
     saws: listSaws(),
-    activeSaw: run.sawSprite,
+    activeSaw: timer ? timer.sawSprite : '',
   });
 });
 
@@ -230,81 +274,138 @@ app.get('/api/admin/me', meHandler);
 app.post('/api/admin/login', loginHandler);
 app.post('/api/admin/logout', logoutHandler);
 
+// Protected Admin Station Management Routes
+app.get('/api/admin/timers', requireAdmin, (_req, res) => {
+  res.json({ ok: true, timers: listTimers() });
+});
+
+app.post('/api/admin/timers', requireAdmin, (req, res) => {
+  try {
+    const timer = createTimer({ label: req.body?.label });
+    broadcastTimersUpdated(timer);
+    return res.status(201).json({ ok: true, timer, timers: listTimers() });
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({ error: err.message });
+  }
+});
+
+app.patch('/api/admin/timers/:id', requireAdmin, (req, res) => {
+  try {
+    const timer = renameTimer(req.params.id, req.body?.label);
+    broadcastTimersUpdated(timer);
+    return res.json({ ok: true, timer, timers: listTimers() });
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/timers/:id/regenerate-code', requireAdmin, (req, res) => {
+  try {
+    const timer = regenerateTimerCode(req.params.id);
+    broadcastTimersUpdated(timer);
+    return res.json({ ok: true, timer, timers: listTimers() });
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({ error: err.message });
+  }
+});
+
+app.delete('/api/admin/timers/:id', requireAdmin, (req, res) => {
+  try {
+    const timers = deleteTimer(req.params.id);
+    broadcastTimersUpdated();
+    return res.json({ ok: true, timers });
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({ error: err.message });
+  }
+});
+
+function resolveTargetTimerOrReply404(req, res) {
+  const timerId = req.body?.timerId;
+  const code = req.body?.code;
+  const hasExplicit = Boolean(timerId || code);
+  const target = hasExplicit ? resolveTimer({ timerId, code }) : getDefaultTimer();
+  if (!target) {
+    res.status(404).json({ error: 'Estação de temporizador não encontrada.' });
+    return null;
+  }
+  return target;
+}
+
 // Protected Admin Run Control Routes
 app.post('/api/admin/run/start', requireAdmin, (req, res) => {
+  const target = resolveTargetTimerOrReply404(req, res);
+  if (!target) return;
+
   const duoName = cleanDisplayName(req.body?.name);
   if (!duoName) {
     return res.status(400).json({ error: 'Informe o nome da dupla para iniciar a run.' });
   }
 
-  const current = getAppState();
-  const nextSaw = pickNextSaw(current.sawSprite);
-  const run = updateAppState({
+  const nextSaw = pickNextSaw(target.sawSprite);
+  const run = updateTimerState(target.id, {
     status: 'running',
     duoName,
     elapsedMs: 0,
     startedAt: Date.now(),
-    lastSawSprite: current.sawSprite,
+    lastSawSprite: target.sawSprite,
     sawSprite: nextSaw,
     lastResult: null,
   });
 
-  broadcastRunUpdated(run);
-  return res.json({ ok: true, run });
+  broadcastTimersUpdated(run);
+  return res.json({ ok: true, run, timers: listTimers() });
 });
 
-app.post('/api/admin/run/pause', requireAdmin, (_req, res) => {
-  const current = getAppState();
-  if (current.status !== 'running') {
-    return res.status(409).json({ error: 'Nenhuma run em andamento para pausar.' });
+app.post('/api/admin/run/pause', requireAdmin, (req, res) => {
+  const target = resolveTargetTimerOrReply404(req, res);
+  if (!target) return;
+
+  if (target.status !== 'running') {
+    return res.status(409).json({ error: 'Nenhuma run em andamento nesta estação para pausar.' });
   }
 
-  const now = Date.now();
-  const elapsedMs = current.elapsedMs + (current.startedAt ? Math.max(0, now - current.startedAt) : 0);
-  const run = updateAppState({
+  const run = updateTimerState(target.id, {
     status: 'paused',
-    elapsedMs: Math.round(elapsedMs),
+    elapsedMs: Math.round(target.elapsedMs),
     startedAt: null,
   });
 
-  broadcastRunUpdated(run);
-  return res.json({ ok: true, run });
+  broadcastTimersUpdated(run);
+  return res.json({ ok: true, run, timers: listTimers() });
 });
 
-app.post('/api/admin/run/resume', requireAdmin, (_req, res) => {
-  const current = getAppState();
-  if (current.status !== 'paused') {
-    return res.status(409).json({ error: 'A run atual não está pausada.' });
+app.post('/api/admin/run/resume', requireAdmin, (req, res) => {
+  const target = resolveTargetTimerOrReply404(req, res);
+  if (!target) return;
+
+  if (target.status !== 'paused') {
+    return res.status(409).json({ error: 'Esta estação não está pausada.' });
   }
 
-  const run = updateAppState({
+  const run = updateTimerState(target.id, {
     status: 'running',
     startedAt: Date.now(),
   });
 
-  broadcastRunUpdated(run);
-  return res.json({ ok: true, run });
+  broadcastTimersUpdated(run);
+  return res.json({ ok: true, run, timers: listTimers() });
 });
 
-app.post('/api/admin/run/finish', requireAdmin, (_req, res) => {
-  const current = getAppState();
-  if (current.status !== 'running' && current.status !== 'paused') {
-    return res.status(409).json({ error: 'Não há run ativa ou pausada para finalizar.' });
+app.post('/api/admin/run/finish', requireAdmin, (req, res) => {
+  const target = resolveTargetTimerOrReply404(req, res);
+  if (!target) return;
+
+  if (target.status !== 'running' && target.status !== 'paused') {
+    return res.status(409).json({ error: 'Não há run ativa ou pausada nesta estação para finalizar.' });
   }
 
-  const now = Date.now();
-  const rawElapsed =
-    current.status === 'running' && current.startedAt
-      ? current.elapsedMs + Math.max(0, now - current.startedAt)
-      : current.elapsedMs;
-  const finalMs = Math.round(rawElapsed);
-
+  const finalMs = Math.round(target.elapsedMs);
   if (finalMs < 100) {
     return res.status(400).json({ error: 'Tempo muito curto para registrar (mínimo 0.10s).' });
   }
 
   try {
-    const result = recordRunResult({ name: current.duoName, timeMs: finalMs });
+    const result = recordRunResult({ name: target.duoName, timeMs: finalMs });
     const summary = {
       status: result.status,
       rank: result.rank,
@@ -315,14 +416,14 @@ app.post('/api/admin/run/finish', requireAdmin, (_req, res) => {
       entry: result.entry,
     };
 
-    const run = updateAppState({
+    const run = updateTimerState(target.id, {
       status: 'finished',
       elapsedMs: finalMs,
       startedAt: null,
       lastResult: summary,
     });
 
-    broadcastRunUpdated(run);
+    broadcastTimersUpdated(run);
     broadcastRankingsUpdated(result.entries, {
       status: result.status,
       entryId: result.entry.id,
@@ -334,6 +435,7 @@ app.post('/api/admin/run/finish', requireAdmin, (_req, res) => {
     return res.json({
       ok: true,
       run,
+      timers: listTimers(),
       result: summary,
       entries: result.entries,
     });
@@ -342,33 +444,37 @@ app.post('/api/admin/run/finish', requireAdmin, (_req, res) => {
   }
 });
 
-app.post('/api/admin/run/reset', requireAdmin, (_req, res) => {
-  const current = getAppState();
-  const nextSaw = pickNextSaw(current.sawSprite);
-  const run = updateAppState({
+app.post('/api/admin/run/reset', requireAdmin, (req, res) => {
+  const target = resolveTargetTimerOrReply404(req, res);
+  if (!target) return;
+
+  const nextSaw = pickNextSaw(target.sawSprite);
+  const run = updateTimerState(target.id, {
     status: 'idle',
     duoName: '',
     elapsedMs: 0,
     startedAt: null,
-    lastSawSprite: current.sawSprite,
+    lastSawSprite: target.sawSprite,
     sawSprite: nextSaw,
     lastResult: null,
   });
 
-  broadcastRunUpdated(run);
-  return res.json({ ok: true, run });
+  broadcastTimersUpdated(run);
+  return res.json({ ok: true, run, timers: listTimers() });
 });
 
-app.post('/api/admin/run/next-saw', requireAdmin, (_req, res) => {
-  const current = getAppState();
-  const nextSaw = pickNextSaw(current.sawSprite);
-  const run = updateAppState({
-    lastSawSprite: current.sawSprite,
+app.post('/api/admin/run/next-saw', requireAdmin, (req, res) => {
+  const target = resolveTargetTimerOrReply404(req, res);
+  if (!target) return;
+
+  const nextSaw = pickNextSaw(target.sawSprite);
+  const run = updateTimerState(target.id, {
+    lastSawSprite: target.sawSprite,
     sawSprite: nextSaw,
   });
 
-  broadcastRunUpdated(run);
-  return res.json({ ok: true, run });
+  broadcastTimersUpdated(run);
+  return res.json({ ok: true, run, timers: listTimers() });
 });
 
 // Protected Admin Ranking CRUD Routes

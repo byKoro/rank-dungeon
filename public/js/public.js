@@ -3,10 +3,13 @@
   const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
   const LAP_DURATION_MS = 60000;
   const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const STORAGE_CODE_KEY = 'dc_paired_code';
+  const STORAGE_ID_KEY = 'dc_paired_timer_id';
 
   const dom = {
     body: document.body,
     hudStage: document.getElementById('hudStage'),
+    stationChip: document.getElementById('stationChip'),
     dialArc: document.getElementById('dialProgressArc'),
     sawRotorWrap: document.getElementById('sawRotorWrap'),
     sawImg: document.getElementById('sawBladeImg'),
@@ -32,8 +35,28 @@
     dom.dialArc.style.strokeDashoffset = `${RING_CIRCUMFERENCE.toFixed(3)}`;
   }
 
+  function normalizePairingCode(raw) {
+    return String(raw || '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 12);
+  }
+
+  // Resolve pairing code from ?code= or localStorage
+  const urlCode = normalizePairingCode(new URLSearchParams(window.location.search).get('code'));
+  if (urlCode) {
+    localStorage.setItem(STORAGE_CODE_KEY, urlCode);
+  }
+  let pairedCode = urlCode || normalizePairingCode(localStorage.getItem(STORAGE_CODE_KEY));
+  let pairedTimerId = localStorage.getItem(STORAGE_ID_KEY) || '';
+  let pairingExpired = false;
+
   let rankings = [];
+  let allTimers = [];
   let runState = {
+    id: '',
+    code: '',
+    label: 'Estação 1',
     status: 'idle',
     duoName: '',
     normalizedName: '',
@@ -88,21 +111,71 @@
     return `${mins}m${String(rem).padStart(2, '0')}s`;
   }
 
-  function getAuthoritativeElapsedMs() {
-    if (runState.status === 'running') {
-      return Math.max(0, runState.elapsedMs + (performance.now() - syncedAtPerf));
+  function getTimerElapsedMs(timer) {
+    if (!timer) return 0;
+    if (timer.status === 'running') {
+      return Math.max(0, (timer.elapsedMs || 0) + (performance.now() - syncedAtPerf));
     }
-    return Math.max(0, runState.elapsedMs || 0);
+    return Math.max(0, timer.elapsedMs || 0);
   }
 
-  function computeBoard(entries, elapsedMs) {
-    const saved = Array.isArray(entries) ? entries : [];
-    const active = runState.status === 'running' || runState.status === 'paused';
+  function resolveDisplayTimer(timers) {
+    if (!Array.isArray(timers) || timers.length === 0) {
+      pairingExpired = false;
+      return null;
+    }
 
-    if (!active || !runState.duoName) {
+    if (pairedCode) {
+      const byCode = timers.find((t) => t.code === pairedCode);
+      if (byCode) {
+        pairingExpired = false;
+        pairedTimerId = byCode.id;
+        localStorage.setItem(STORAGE_ID_KEY, byCode.id);
+        return byCode;
+      }
+      if (pairedTimerId) {
+        const byId = timers.find((t) => t.id === pairedTimerId);
+        if (byId) {
+          pairingExpired = false;
+          pairedCode = byId.code;
+          localStorage.setItem(STORAGE_CODE_KEY, byId.code);
+          return byId;
+        }
+      }
+      pairingExpired = true;
+      return null;
+    }
+
+    pairingExpired = false;
+    return timers.find((t) => t.isDefault) || timers[0];
+  }
+
+  function updateStationChip(activeTimer) {
+    if (!dom.stationChip) return;
+    const shouldShow = allTimers.length > 1 || Boolean(pairedCode) || pairingExpired;
+    if (!shouldShow) {
+      dom.stationChip.classList.add('is-hidden');
+      return;
+    }
+    dom.stationChip.classList.remove('is-hidden');
+    if (pairingExpired) {
+      dom.stationChip.textContent = 'ESTAÇÃO REMOVIDA • PAREAR';
+    } else if (activeTimer) {
+      dom.stationChip.textContent = `${activeTimer.label.toUpperCase()} • ${activeTimer.code}`;
+    }
+  }
+
+  function computeBoard(entries) {
+    const saved = Array.isArray(entries) ? entries : [];
+    const timersSource = allTimers.length > 0 ? allTimers : runState.id ? [runState] : [];
+    const activeTimers = timersSource.filter(
+      (t) => (t.status === 'running' || t.status === 'paused') && t.duoName
+    );
+
+    if (activeTimers.length === 0) {
       return {
-        items: saved.map((e, i) => ({ ...e, pos: i + 1, isLive: false, isPbRef: false })),
-        liveItem: null,
+        items: saved.map((e, i) => ({ ...e, pos: i + 1, isLive: false, isOwnLive: false, isRemoteLive: false, isPbRef: false })),
+        ownLiveItem: null,
         existingPb: null,
         existingPbRank: null,
         beatingOwnPb: false,
@@ -111,47 +184,72 @@
       };
     }
 
-    const norm = normalizeName(runState.duoName);
-    const existingIdx = saved.findIndex((e) => e.normalizedName === norm);
-    const existingPb = existingIdx >= 0 ? saved[existingIdx] : null;
-    const existingPbRank = existingIdx >= 0 ? existingIdx + 1 : null;
-    const beatingOwnPb = !existingPb || elapsedMs < existingPb.timeMs;
+    const activeMeta = activeTimers.map((t) => {
+      const elapsedMs = getTimerElapsedMs(t);
+      const norm = normalizeName(t.duoName);
+      const existingIdx = saved.findIndex((e) => e.normalizedName === norm);
+      const existingPb = existingIdx >= 0 ? saved[existingIdx] : null;
+      const existingPbRank = existingIdx >= 0 ? existingIdx + 1 : null;
+      const beatingOwnPb = !existingPb || elapsedMs < existingPb.timeMs;
+      const isOwn = Boolean(runState && t.id === runState.id);
+      return {
+        timer: t,
+        elapsedMs,
+        norm,
+        existingPb,
+        existingPbRank,
+        beatingOwnPb,
+        isOwn,
+      };
+    });
+
+    const hiddenPbIds = new Set(
+      activeMeta.filter((m) => m.beatingOwnPb && m.existingPb).map((m) => m.existingPb.id)
+    );
+    const refPbIds = new Set(
+      activeMeta.filter((m) => !m.beatingOwnPb && m.existingPb).map((m) => m.existingPb.id)
+    );
 
     const baseItems = saved
-      .filter((e) => !(beatingOwnPb && existingPb && e.id === existingPb.id))
+      .filter((e) => !hiddenPbIds.has(e.id))
       .map((e) => ({
         ...e,
         isLive: false,
-        isPbRef: Boolean(!beatingOwnPb && existingPb && e.id === existingPb.id),
+        isOwnLive: false,
+        isRemoteLive: false,
+        isPbRef: refPbIds.has(e.id),
       }));
 
-    const liveEntry = {
-      id: '__LIVE__',
-      name: runState.duoName,
-      normalizedName: norm,
-      timeMs: elapsedMs,
+    const liveItems = activeMeta.map((m) => ({
+      id: `__LIVE_${m.timer.id}`,
+      timerId: m.timer.id,
+      stationLabel: m.timer.label,
+      name: m.timer.duoName,
+      normalizedName: m.norm,
+      timeMs: m.elapsedMs,
       isLive: true,
+      isOwnLive: m.isOwn,
+      isRemoteLive: !m.isOwn,
       isPbRef: false,
-    };
+    }));
 
-    let insertIdx = baseItems.findIndex((item) => elapsedMs < item.timeMs);
-    if (insertIdx === -1) insertIdx = baseItems.length;
+    const combined = [...baseItems, ...liveItems]
+      .sort((a, b) => a.timeMs - b.timeMs)
+      .map((item, idx) => ({ ...item, pos: idx + 1 }));
 
-    const combined = [
-      ...baseItems.slice(0, insertIdx),
-      liveEntry,
-      ...baseItems.slice(insertIdx),
-    ].map((item, idx) => ({ ...item, pos: idx + 1 }));
-
-    const nextEntry = combined[insertIdx + 1] || null;
-    const nextThresholdMs = nextEntry ? Math.max(0, nextEntry.timeMs - elapsedMs) : null;
+    const ownMeta = activeMeta.find((m) => m.isOwn) || null;
+    const ownIdx = ownMeta ? combined.findIndex((x) => x.timerId === ownMeta.timer.id) : -1;
+    const ownLiveItem = ownIdx >= 0 ? combined[ownIdx] : null;
+    const nextEntry = ownIdx >= 0 ? combined[ownIdx + 1] || null : null;
+    const nextThresholdMs =
+      ownMeta && nextEntry ? Math.max(0, nextEntry.timeMs - ownMeta.elapsedMs) : null;
 
     return {
       items: combined,
-      liveItem: combined[insertIdx],
-      existingPb,
-      existingPbRank,
-      beatingOwnPb,
+      ownLiveItem,
+      existingPb: ownMeta ? ownMeta.existingPb : null,
+      existingPbRank: ownMeta ? ownMeta.existingPbRank : null,
+      beatingOwnPb: ownMeta ? ownMeta.beatingOwnPb : false,
       nextThresholdMs,
       nextRankIfCrossed: nextEntry ? nextEntry.pos : null,
     };
@@ -172,10 +270,23 @@
             </article>
           `;
         }
-        const liveAttr = item.isLive ? 'data-live-rank-time="true"' : '';
+        const liveAttr = item.isLive ? `data-live-rank-time="${escapeHtml(item.timerId)}"` : '';
+        const classes = [
+          'podium-card',
+          `pos-${pos}`,
+          item.isLive ? 'is-live' : '',
+          item.isRemoteLive ? 'is-remote-live' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        const stationSuffix =
+          item.isRemoteLive && allTimers.length > 1
+            ? `<span class="live-station-tag">${escapeHtml(item.stationLabel)}</span>`
+            : '';
+
         return `
-          <article class="podium-card pos-${pos} ${item.isLive ? 'is-live' : ''}" title="${escapeHtml(item.name)}">
-            <span class="podium-pos">#${pos}</span>
+          <article class="${classes}" title="${escapeHtml(item.name)}">
+            <span class="podium-pos">#${pos}${stationSuffix}</span>
             <div class="podium-name">${escapeHtml(item.name)}</div>
             <div class="podium-time" ${liveAttr}>${formatTimeParts(item.timeMs).full}</div>
           </article>
@@ -198,14 +309,24 @@
           </div>
         `);
       } else {
-        const classes = ['rank-row', item.isLive ? 'is-live' : '', item.isPbRef ? 'is-pb-ref' : '']
+        const classes = [
+          'rank-row',
+          item.isLive ? 'is-live' : '',
+          item.isRemoteLive ? 'is-remote-live' : '',
+          item.isPbRef ? 'is-pb-ref' : '',
+        ]
           .filter(Boolean)
           .join(' ');
-        const liveAttr = item.isLive ? 'data-live-rank-time="true"' : '';
+        const liveAttr = item.isLive ? `data-live-rank-time="${escapeHtml(item.timerId)}"` : '';
+        const stationSuffix =
+          item.isRemoteLive && allTimers.length > 1
+            ? `<span class="live-station-tag">${escapeHtml(item.stationLabel)}</span>`
+            : '';
+
         html.push(`
           <div class="${classes}" title="${escapeHtml(item.name)}">
             <span class="row-pos">#${pos}</span>
-            <span class="row-name">${escapeHtml(item.name)}</span>
+            <span class="row-name">${escapeHtml(item.name)}${stationSuffix}</span>
             <span class="row-time" ${liveAttr}>${formatTimeParts(item.timeMs).full}</span>
           </div>
         `);
@@ -214,14 +335,21 @@
     dom.rankTable.innerHTML = html.join('');
   }
 
-  function updateLeaderboard(elapsedMs) {
+  function updateLeaderboard() {
     dom.rankTotal.textContent = String(rankings.length);
-    const board = computeBoard(rankings, elapsedMs);
+    const board = computeBoard(rankings);
     const top15 = board.items.slice(0, 15);
 
+    const liveSig = board.items
+      .filter((x) => x.isLive)
+      .map((x) => `${x.pos}:${x.timerId}:${x.name}`)
+      .join(',');
+
     const key = [
+      runState.id,
       runState.status,
-      board.liveItem ? `${board.liveItem.pos}:${board.liveItem.name}` : 'idle',
+      allTimers.length,
+      liveSig || 'idle',
       top15.map((x) => `${x.pos}:${x.id}:${x.isLive ? 'L' : x.timeMs}:${x.isPbRef ? 'P' : ''}`).join('|'),
     ].join('::');
 
@@ -229,18 +357,22 @@
       lastStructureKey = key;
       renderPodium(top15.slice(0, 3));
       renderList(top15.slice(3, 15));
-    } else if (board.liveItem) {
-      const liveEl = document.querySelector('[data-live-rank-time="true"]');
-      if (liveEl) {
-        liveEl.textContent = formatTimeParts(board.liveItem.timeMs).full;
+    } else {
+      for (const item of top15) {
+        if (item.isLive) {
+          const liveEl = document.querySelector(`[data-live-rank-time="${item.timerId}"]`);
+          if (liveEl) {
+            liveEl.textContent = formatTimeParts(item.timeMs).full;
+          }
+        }
       }
     }
 
-    if (board.liveItem && board.liveItem.pos > 15) {
+    if (board.ownLiveItem && board.ownLiveItem.pos > 15) {
       dom.rankOverflow.classList.remove('is-hidden');
-      dom.overflowPos.textContent = `#${board.liveItem.pos}`;
-      dom.overflowName.textContent = board.liveItem.name;
-      dom.overflowTime.textContent = formatTimeParts(board.liveItem.timeMs).full;
+      dom.overflowPos.textContent = `#${board.ownLiveItem.pos}`;
+      dom.overflowName.textContent = board.ownLiveItem.name;
+      dom.overflowTime.textContent = formatTimeParts(board.ownLiveItem.timeMs).full;
     } else {
       dom.rankOverflow.classList.add('is-hidden');
     }
@@ -249,6 +381,18 @@
   }
 
   function updateDialAndTelemetry(elapsedMs, board) {
+    if (pairingExpired) {
+      dom.statusEl.textContent = 'CÓDIGO INVÁLIDO';
+      dom.digitsMain.textContent = '--:--';
+      dom.digitsMs.textContent = '.--';
+      dom.duoEl.textContent = 'REPAREIE EM /pair';
+      dom.dialArc.style.strokeDashoffset = `${RING_CIRCUMFERENCE.toFixed(2)}`;
+      dom.telemetryRank.textContent = '';
+      dom.telemetryRank.classList.remove('is-podium');
+      dom.telemetryDelta.textContent = '';
+      return;
+    }
+
     const parts = formatTimeParts(elapsedMs);
     dom.digitsMain.textContent = parts.main;
     dom.digitsMs.textContent = parts.ms;
@@ -273,9 +417,9 @@
       dom.duoEl.textContent = rankings.length > 0 ? `LÍDER: ${rankings[0].name}` : 'PRONTO';
     }
 
-    if ((runState.status === 'running' || runState.status === 'paused') && board.liveItem) {
-      dom.telemetryRank.textContent = `#${board.liveItem.pos}`;
-      dom.telemetryRank.classList.toggle('is-podium', board.liveItem.pos <= 3);
+    if ((runState.status === 'running' || runState.status === 'paused') && board.ownLiveItem) {
+      dom.telemetryRank.textContent = `#${board.ownLiveItem.pos}`;
+      dom.telemetryRank.classList.toggle('is-podium', board.ownLiveItem.pos <= 3);
 
       if (board.existingPb && !board.beatingOwnPb) {
         dom.telemetryDelta.textContent = `Recorde: #${board.existingPbRank} (${formatTimeParts(board.existingPb.timeMs).full})`;
@@ -359,16 +503,41 @@
       rankings = payload.entries;
       lastStructureKey = '';
     }
-    if (payload.run) {
-      runState = payload.run;
+
+    if (Array.isArray(payload.timers)) {
+      allTimers = payload.timers;
       syncedAtPerf = performance.now();
-      applyRunStateTransition(runState.status || 'idle');
-      if (runState.sawSprite) {
-        applySawSprite(runState.sawSprite);
+      const active = resolveDisplayTimer(allTimers);
+      if (active) {
+        runState = active;
+      } else {
+        runState = {
+          id: '',
+          code: pairedCode,
+          label: '',
+          status: 'idle',
+          duoName: '',
+          elapsedMs: 0,
+          sawSprite: runState.sawSprite,
+          lastResult: null,
+        };
+      }
+      updateStationChip(active);
+    } else if (payload.run) {
+      if (!pairedCode || payload.run.code === pairedCode || payload.run.id === pairedTimerId) {
+        runState = payload.run;
+        syncedAtPerf = performance.now();
+        updateStationChip(runState);
       }
     }
-    const elapsed = getAuthoritativeElapsedMs();
-    const board = updateLeaderboard(elapsed);
+
+    applyRunStateTransition(pairingExpired ? 'idle' : runState.status || 'idle');
+    if (runState.sawSprite) {
+      applySawSprite(runState.sawSprite);
+    }
+
+    const elapsed = getTimerElapsedMs(runState);
+    const board = updateLeaderboard();
     updateDialAndTelemetry(elapsed, board);
   }
 
@@ -376,9 +545,8 @@
     const dt = Math.min(0.1, Math.max(0, (now - lastFramePerf) / 1000));
     lastFramePerf = now;
 
-    // GPU-only saw rotation with tactile spin-up / spin-down
     if (!REDUCED_MOTION) {
-      const targetSpeed = runState.status === 'running' ? 235 : 0;
+      const targetSpeed = !pairingExpired && runState.status === 'running' ? 235 : 0;
       const accel = targetSpeed > sawVelocityDegPerSec ? 520 : 420;
       if (sawVelocityDegPerSec < targetSpeed) {
         sawVelocityDegPerSec = Math.min(targetSpeed, sawVelocityDegPerSec + accel * dt);
@@ -391,10 +559,15 @@
       }
     }
 
-    if (runState.status === 'running') {
-      const elapsed = getAuthoritativeElapsedMs();
-      const board = updateLeaderboard(elapsed);
-      updateDialAndTelemetry(elapsed, board);
+    const hasAnyRunning =
+      runState.status === 'running' || allTimers.some((t) => t.status === 'running');
+
+    if (hasAnyRunning) {
+      const elapsed = getTimerElapsedMs(runState);
+      const board = updateLeaderboard();
+      if (runState.status === 'running') {
+        updateDialAndTelemetry(elapsed, board);
+      }
     }
 
     requestAnimationFrame(tick);
@@ -431,7 +604,8 @@
 
   async function fetchState() {
     try {
-      const res = await fetch('/api/state', { cache: 'no-store' });
+      const query = pairedCode ? `?code=${encodeURIComponent(pairedCode)}` : '';
+      const res = await fetch(`/api/state${query}`, { cache: 'no-store' });
       if (res.ok) {
         syncState(await res.json());
       }
@@ -463,7 +637,7 @@
       lastSseEventAt = Date.now();
     });
 
-    es.addEventListener('init', (event) => {
+    const handleSsePayload = (event) => {
       sseConnected = true;
       lastSseEventAt = Date.now();
       try {
@@ -471,27 +645,12 @@
       } catch {
         // ignore
       }
-    });
+    };
 
-    es.addEventListener('run_updated', (event) => {
-      sseConnected = true;
-      lastSseEventAt = Date.now();
-      try {
-        syncState(JSON.parse(event.data));
-      } catch {
-        // ignore
-      }
-    });
-
-    es.addEventListener('rankings_updated', (event) => {
-      sseConnected = true;
-      lastSseEventAt = Date.now();
-      try {
-        syncState(JSON.parse(event.data));
-      } catch {
-        // ignore
-      }
-    });
+    es.addEventListener('init', handleSsePayload);
+    es.addEventListener('timers_updated', handleSsePayload);
+    es.addEventListener('run_updated', handleSsePayload);
+    es.addEventListener('rankings_updated', handleSsePayload);
 
     es.onerror = () => {
       sseConnected = false;
@@ -521,6 +680,13 @@
 
   window.addEventListener('focus', () => {
     fetchState();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey && e.shiftKey && e.code === 'KeyP') {
+      e.preventDefault();
+      window.location.href = '/pair';
+    }
   });
 
   async function init() {

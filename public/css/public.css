@@ -128,6 +128,30 @@ body[data-run-state='running'] .dungeon-vignette {
   opacity: 0.6;
 }
 
+.station-chip {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 0.24rem 0.65rem;
+  background: rgba(12, 7, 9, 0.92);
+  border: 1px solid var(--iron-mid);
+  color: var(--bone-dim);
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: border-color 0.2s ease, color 0.2s ease;
+}
+
+.station-chip:hover {
+  border-color: var(--ember);
+  color: var(--bone);
+}
+
+.station-chip.is-hidden {
+  display: none;
+}
+
 /* Spatial Stage */
 .hud-stage {
   flex: 1;
@@ -685,6 +709,21 @@ body[data-run-state='paused'] .podium-name {
 .rank-row.is-live {
   background: linear-gradient(90deg, rgba(207, 27, 36, 0.34), rgba(14, 9, 11, 0.95));
   border-left: 4px solid var(--blood-crimson);
+}
+
+.rank-row.is-remote-live,
+.podium-card.is-remote-live {
+  border-color: var(--ember);
+}
+
+.live-station-tag {
+  margin-left: 0.45rem;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--ember);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .rank-row.is-pb-ref {

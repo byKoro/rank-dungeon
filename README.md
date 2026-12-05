@@ -5,7 +5,8 @@ Aplicação full-stack para cronometragem ao vivo, rotação dinâmica de serras
 ## Arquitetura
 
 - **Tela Pública (`/`)**: HUD dark fantasy sem ruído visual com foco dinâmico na run ativa, serra giratória central + anel de progresso radial SVG, ranking Top 15 integrado e QR Code do Instagram (`@dungeonchained`).
-- **Painel Admin (`/admin`)**: Rota separada protegida por sessão HTTP-only no backend (`POST /api/admin/login`). Permite iniciar, pausar/retomar, finalizar e resetar runs em tempo real (sincronizando sem F5 via SSE), CRUD completo do ranking e importação/exportação de CSV.
+- **Múltiplas Estações & Código de Pareamento (`/pair`, `/?code=XXXXXX`, `/t/XXXXXX`)**: Crie quantas estações de cronômetro precisar em `/admin` (ex.: `PC 1`, `PC 2`). Cada estação recebe um código único de 6 dígitos para parear telas e operadores diferentes simultaneamente, compartilhando o mesmo ranking ao vivo.
+- **Painel Admin (`/admin`)**: Rota separada protegida por sessão HTTP-only no backend (`POST /api/admin/login`). Permite iniciar, pausar/retomar, finalizar e resetar runs em tempo real por estação (sincronizando sem F5 via SSE), CRUD completo do ranking e importação/exportação de CSV.
 - **Rotação Automática de Serras**: O servidor lê dinamicamente os arquivos PNG/SVG/WebP/GIF em `public/assets/saws/` e alterna a lâmina a cada nova run ou reset sem repetir a anterior em sequência.
 - **Persistência SQLite (`better-sqlite3` em modo WAL)**: Armazena `rankings`, `app_state` (estado autoritativo do timer) e `admin_sessions`. No boot, executa seed idempotente de `dungeon-chained-ranking-2026-12-04.csv` sem duplicar registros.
 

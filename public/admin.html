@@ -57,7 +57,8 @@
           <span class="sse-dot"></span>
           <span id="sseStatusText">Conectando...</span>
         </span>
-        <a href="/" target="_blank" rel="noopener noreferrer" class="btn btn-iron">Tela Pública &nearr;</a>
+        <a id="btnPublicLink" href="/" target="_blank" rel="noopener noreferrer" class="btn btn-iron">Tela Pública &nearr;</a>
+        <a href="/pair" target="_blank" rel="noopener noreferrer" class="btn btn-iron">Parear</a>
         <button type="button" id="btnLogout" class="btn btn-outline-danger">Sair</button>
       </div>
     </header>
@@ -68,6 +69,34 @@
         <div class="panel-head">
           <h2>Controle da Run</h2>
           <span id="runStatusBadge" class="status-badge">AGUARDANDO</span>
+        </div>
+
+        <!-- Station Switcher -->
+        <div class="station-switcher">
+          <div id="stationTabs" class="station-tabs"></div>
+          <button type="button" id="btnNewStation" class="btn btn-sm btn-ember">+ Nova Estação</button>
+        </div>
+
+        <!-- Selected Station Pairing Info -->
+        <div id="stationPairingBox" class="pairing-box">
+          <div class="pairing-head">
+            <div>
+              <span class="pairing-label">Código de Pareamento</span>
+              <div class="pairing-meta">
+                <strong id="selectedStationCode" class="pairing-code">------</strong>
+                <span id="selectedStationLabel" class="pairing-station">Estação 1</span>
+              </div>
+            </div>
+            <div class="pairing-btns">
+              <button type="button" id="btnCopyCode" class="btn btn-sm btn-iron">Copiar Código</button>
+              <button type="button" id="btnCopyPairLink" class="btn btn-sm btn-iron">Copiar Link</button>
+            </div>
+          </div>
+          <div class="pairing-manage">
+            <button type="button" id="btnRenameStation" class="btn btn-sm btn-iron">Renomear</button>
+            <button type="button" id="btnRegenCode" class="btn btn-sm btn-iron">Novo Código</button>
+            <button type="button" id="btnDeleteStation" class="btn btn-sm btn-outline-danger">Excluir</button>
+          </div>
         </div>
 
         <div class="live-mirror-box">
@@ -229,6 +258,31 @@
         <button type="button" id="btnConfirmSubmit" class="btn btn-crimson">Confirmar</button>
       </div>
     </div>
+  </dialog>
+
+  <!-- NATIVE DIALOG: Create / Rename Station -->
+  <dialog id="stationDialog" class="iron-dialog">
+    <form id="stationForm" method="dialog" class="dialog-body">
+      <div class="dialog-head">
+        <h3 id="stationDialogTitle">Nova Estação</h3>
+        <button type="button" class="dialog-close" data-close-dialog="stationDialog" aria-label="Fechar">&times;</button>
+      </div>
+      <input type="hidden" id="stationModeInput" value="create" />
+      <label class="field-label" for="stationLabelInput">Nome da Estação (ex: PC 2, TV Palco)</label>
+      <input
+        type="text"
+        id="stationLabelInput"
+        class="iron-input"
+        placeholder="Ex: PC 2"
+        maxlength="40"
+        required
+      />
+      <div id="stationError" class="feedback-msg is-error is-hidden"></div>
+      <div class="dialog-foot">
+        <button type="button" class="btn btn-iron" data-close-dialog="stationDialog">Cancelar</button>
+        <button type="submit" id="btnStationSubmit" class="btn btn-ember">Salvar</button>
+      </div>
+    </form>
   </dialog>
 
   <script src="/vendor/gsap/gsap.min.js"></script>

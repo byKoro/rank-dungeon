@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dungeon Chained — Parear Temporizador</title>
+  <link rel="icon" type="image/png" href="/assets/saws/saw-01-classic-blood.png" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Cinzel:wght@700;800;900&family=JetBrains+Mono:wght@700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/css/pair.css" />
+</head>
+<body>
+  <div class="dungeon-bg-brick" aria-hidden="true"></div>
+  <div class="dungeon-vignette" aria-hidden="true"></div>
+
+  <main class="pair-shell">
+    <section class="iron-panel pair-card" aria-label="Parear Estação">
+      <div class="pair-head">
+        <img src="/assets/logo-dungeon-chained.png" alt="Dungeon Chained" class="pair-logo" />
+        <h1 class="pair-title">PAREAR TEMPORIZADOR</h1>
+      </div>
+
+      <div id="currentPairedBox" class="current-paired is-hidden">
+        <div class="current-paired-info">
+          <span class="current-label">Estação pareada neste PC:</span>
+          <strong id="currentPairedText" class="current-code"></strong>
+        </div>
+        <button type="button" id="btnUnpair" class="btn btn-sm btn-iron">
+          Usar Estação Padrão (Desparear)
+        </button>
+      </div>
+
+      <form id="pairForm" class="pair-form" autocomplete="off">
+        <label for="pairCodeInput" class="field-label">Código da Estação (6 dígitos)</label>
+        <input
+          type="text"
+          id="pairCodeInput"
+          class="iron-input code-input"
+          placeholder="Ex: 7K4M9P"
+          maxlength="9"
+          required
+          autofocus
+        />
+
+        <div id="pairError" class="feedback-msg is-error is-hidden" role="alert"></div>
+
+        <div class="pair-actions">
+          <button type="submit" id="btnPairPublic" class="btn btn-ember">
+            Parear Tela Pública
+          </button>
+          <button type="button" id="btnPairAdmin" class="btn btn-iron">
+            Abrir no Controle (/admin)
+          </button>
+        </div>
+      </form>
+
+      <div class="pair-footer">
+        <a href="/" class="back-link">&larr; Voltar para Tela Pública</a>
+        <a href="/admin" class="back-link">Ir para /admin &rarr;</a>
+      </div>
+    </section>
+  </main>
+
+  <script src="/js/pair.js"></script>
+</body>
+</html>

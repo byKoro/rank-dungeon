@@ -269,6 +269,129 @@ body {
   margin-bottom: 0.2rem;
 }
 
+/* Station Switcher & Pairing Box */
+.station-switcher {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.station-tabs {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  flex: 1;
+}
+
+.station-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  padding: 0.36rem 0.68rem;
+  background: var(--void);
+  border: 1px solid var(--iron-mid);
+  color: var(--bone-dim);
+  font-family: var(--font-hud);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.station-tab:hover {
+  border-color: var(--iron-light);
+  color: var(--bone);
+}
+
+.station-tab.is-active {
+  background: var(--stone-elev);
+  border-color: var(--ember);
+  color: var(--bone);
+}
+
+.station-tab-dot {
+  width: 7px;
+  height: 7px;
+  background: var(--iron-mid);
+  flex-shrink: 0;
+}
+
+.station-tab-dot.is-running {
+  background: var(--blood-crimson);
+}
+
+.station-tab-dot.is-paused {
+  background: var(--ember);
+}
+
+.station-tab-time {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--ember);
+}
+
+.pairing-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.72rem 0.85rem;
+  background: rgba(9, 5, 6, 0.88);
+  border: 1px solid var(--iron-mid);
+}
+
+.pairing-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.pairing-label {
+  display: block;
+  font-size: 0.68rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--bone-dim);
+}
+
+.pairing-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 0.55rem;
+  margin-top: 0.12rem;
+}
+
+.pairing-code {
+  font-family: var(--font-mono);
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--gold);
+}
+
+.pairing-station {
+  font-size: 0.82rem;
+  color: var(--bone);
+  font-weight: 600;
+}
+
+.pairing-btns,
+.pairing-manage {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.pairing-manage {
+  padding-top: 0.45rem;
+  border-top: 1px solid rgba(68, 75, 89, 0.35);
+}
+
 .live-mirror-box {
   display: grid;
   grid-template-columns: 1fr;

@@ -52,6 +52,22 @@ function getDb() {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS timers (
+      id TEXT PRIMARY KEY,
+      code TEXT NOT NULL UNIQUE,
+      label TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'idle',
+      duo_name TEXT NOT NULL DEFAULT '',
+      elapsed_ms INTEGER NOT NULL DEFAULT 0,
+      started_at INTEGER,
+      saw_sprite TEXT NOT NULL DEFAULT '',
+      last_saw_sprite TEXT NOT NULL DEFAULT '',
+      last_result_json TEXT,
+      is_default INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS admin_sessions (
       token_hash TEXT PRIMARY KEY,
       created_at TEXT NOT NULL,
@@ -59,9 +75,11 @@ function getDb() {
     );
   `);
 
-  const existingState = db.prepare('SELECT id, saw_sprite FROM app_state WHERE id = 1').get();
-  const initialSaw = pickNextSaw('');
   const nowIso = new Date().toISOString();
+  const initialSaw = pickNextSaw('');
+
+  // Keep legacy app_state initialized if empty
+  const existingState = db.prepare('SELECT id, saw_sprite FROM app_state WHERE id = 1').get();
   if (!existingState) {
     db.prepare(`
       INSERT INTO app_state (id, status, duo_name, elapsed_ms, started_at, saw_sprite, last_saw_sprite, last_result_json, updated_at)
@@ -71,8 +89,70 @@ function getDb() {
     db.prepare('UPDATE app_state SET saw_sprite = ?, updated_at = ? WHERE id = 1').run(initialSaw, nowIso);
   }
 
+  // Migrate or initialize default timer station in timers table
+  const timersCount = db.prepare('SELECT COUNT(*) AS c FROM timers').get().c;
+  if (timersCount === 0) {
+    const legacy = db.prepare('SELECT * FROM app_state WHERE id = 1').get();
+    const code = generateUniquePairingCode(db);
+    db.prepare(`
+      INSERT INTO timers (
+        id, code, label, status, duo_name, elapsed_ms, started_at,
+        saw_sprite, last_saw_sprite, last_result_json, is_default, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+    `).run(
+      crypto.randomUUID(),
+      code,
+      'Estação 1',
+      legacy?.status || 'idle',
+      legacy?.duo_name || '',
+      legacy?.elapsed_ms || 0,
+      legacy?.started_at ?? null,
+      legacy?.saw_sprite || initialSaw,
+      legacy?.last_saw_sprite || '',
+      legacy?.last_result_json ?? null,
+      nowIso,
+      nowIso
+    );
+  } else {
+    const hasDefault = db.prepare('SELECT id FROM timers WHERE is_default = 1').get();
+    if (!hasDefault) {
+      const oldest = db.prepare('SELECT id FROM timers ORDER BY created_at ASC LIMIT 1').get();
+      if (oldest) {
+        db.prepare('UPDATE timers SET is_default = 1 WHERE id = ?').run(oldest.id);
+      }
+    }
+  }
+
   dbInstance = db;
   return db;
+}
+
+const PAIRING_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+function normalizePairingCode(raw) {
+  return String(raw || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 12);
+}
+
+function cleanTimerLabel(label) {
+  return String(label || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .slice(0, 40);
+}
+
+function generateUniquePairingCode(db) {
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    let code = '';
+    for (let i = 0; i < 6; i += 1) {
+      code += PAIRING_ALPHABET[crypto.randomInt(PAIRING_ALPHABET.length)];
+    }
+    const exists = db.prepare('SELECT 1 FROM timers WHERE code = ?').get(code);
+    if (!exists) return code;
+  }
+  return crypto.randomBytes(4).toString('hex').toUpperCase().slice(0, 6);
 }
 
 function mapRankingRow(row) {
@@ -359,16 +439,17 @@ function importCsvRows(rows) {
   return tx(rows);
 }
 
-function getAppState() {
+function mapTimerRow(row) {
+  if (!row) return null;
   const db = getDb();
-  const row = db.prepare('SELECT * FROM app_state WHERE id = 1').get();
   const availableUrls = new Set(listSaws().map((s) => s.url));
   let sawSprite = row.saw_sprite || '';
   if (!sawSprite || !availableUrls.has(sawSprite)) {
     sawSprite = pickNextSaw(row.last_saw_sprite || '');
-    db.prepare('UPDATE app_state SET saw_sprite = ?, updated_at = ? WHERE id = 1').run(
+    db.prepare('UPDATE timers SET saw_sprite = ?, updated_at = ? WHERE id = ?').run(
       sawSprite,
-      new Date().toISOString()
+      new Date().toISOString(),
+      row.id
     );
   }
 
@@ -381,36 +462,192 @@ function getAppState() {
     }
   }
 
+  const now = Date.now();
+  let currentElapsedMs = row.elapsed_ms || 0;
+  if (row.status === 'running' && row.started_at) {
+    currentElapsedMs = Math.max(0, currentElapsedMs + (now - row.started_at));
+  }
+
   return {
+    id: row.id,
+    code: row.code,
+    label: row.label,
+    isDefault: Boolean(row.is_default),
     status: row.status,
-    duoName: row.duo_name,
-    elapsedMs: row.elapsed_ms,
-    startedAt: row.started_at,
+    duoName: row.duo_name || '',
+    normalizedName: normalizeName(row.duo_name || ''),
+    elapsedMs: Math.round(currentElapsedMs),
     sawSprite,
     lastSawSprite: row.last_saw_sprite || '',
     lastResult,
+    createdAt: row.created_at,
     updatedAt: row.updated_at,
+    serverTime: now,
   };
 }
 
-function updateAppState(patch) {
+function listTimers() {
   const db = getDb();
-  const current = getAppState();
+  const rows = db
+    .prepare('SELECT * FROM timers ORDER BY is_default DESC, created_at ASC')
+    .all();
+  return rows.map(mapTimerRow);
+}
+
+function getTimerById(id) {
+  if (!id) return null;
+  const db = getDb();
+  const row = db.prepare('SELECT * FROM timers WHERE id = ?').get(String(id));
+  return mapTimerRow(row);
+}
+
+function getTimerByCode(rawCode) {
+  const code = normalizePairingCode(rawCode);
+  if (!code) return null;
+  const db = getDb();
+  const row = db.prepare('SELECT * FROM timers WHERE code = ?').get(code);
+  return mapTimerRow(row);
+}
+
+function getDefaultTimer() {
+  const db = getDb();
+  const row =
+    db.prepare('SELECT * FROM timers WHERE is_default = 1 LIMIT 1').get() ||
+    db.prepare('SELECT * FROM timers ORDER BY created_at ASC LIMIT 1').get();
+  return mapTimerRow(row);
+}
+
+function resolveTimer({ timerId, code } = {}) {
+  if (timerId) {
+    return getTimerById(timerId);
+  }
+  if (code) {
+    return getTimerByCode(code);
+  }
+  return getDefaultTimer();
+}
+
+function createTimer({ label } = {}) {
+  const db = getDb();
+  const existingCount = db.prepare('SELECT COUNT(*) AS c FROM timers').get().c;
+  const cleanLabel = cleanTimerLabel(label) || `Estação ${existingCount + 1}`;
+  const id = crypto.randomUUID();
+  const code = generateUniquePairingCode(db);
+  const initialSaw = pickNextSaw('');
+  const nowIso = new Date().toISOString();
+
+  db.prepare(`
+    INSERT INTO timers (
+      id, code, label, status, duo_name, elapsed_ms, started_at,
+      saw_sprite, last_saw_sprite, last_result_json, is_default, created_at, updated_at
+    ) VALUES (?, ?, ?, 'idle', '', 0, NULL, ?, '', NULL, ?, ?, ?)
+  `).run(id, code, cleanLabel, initialSaw, existingCount === 0 ? 1 : 0, nowIso, nowIso);
+
+  return getTimerById(id);
+}
+
+function renameTimer(id, label) {
+  const db = getDb();
+  const existing = db.prepare('SELECT id FROM timers WHERE id = ?').get(String(id));
+  if (!existing) {
+    const err = new Error('Estação não encontrada.');
+    err.statusCode = 404;
+    throw err;
+  }
+  const cleanLabel = cleanTimerLabel(label);
+  if (!cleanLabel) {
+    const err = new Error('Informe um nome válido para a estação.');
+    err.statusCode = 400;
+    throw err;
+  }
+  db.prepare('UPDATE timers SET label = ?, updated_at = ? WHERE id = ?').run(
+    cleanLabel,
+    new Date().toISOString(),
+    String(id)
+  );
+  return getTimerById(id);
+}
+
+function regenerateTimerCode(id) {
+  const db = getDb();
+  const existing = db.prepare('SELECT id FROM timers WHERE id = ?').get(String(id));
+  if (!existing) {
+    const err = new Error('Estação não encontrada.');
+    err.statusCode = 404;
+    throw err;
+  }
+  const nextCode = generateUniquePairingCode(db);
+  db.prepare('UPDATE timers SET code = ?, updated_at = ? WHERE id = ?').run(
+    nextCode,
+    new Date().toISOString(),
+    String(id)
+  );
+  return getTimerById(id);
+}
+
+function deleteTimer(id) {
+  const db = getDb();
+  const row = db.prepare('SELECT id, is_default FROM timers WHERE id = ?').get(String(id));
+  if (!row) {
+    const err = new Error('Estação não encontrada.');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const count = db.prepare('SELECT COUNT(*) AS c FROM timers').get().c;
+  if (count <= 1) {
+    const err = new Error('Não é possível excluir a única estação ativa.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const tx = db.transaction(() => {
+    db.prepare('DELETE FROM timers WHERE id = ?').run(row.id);
+    if (row.is_default) {
+      const oldest = db.prepare('SELECT id FROM timers ORDER BY created_at ASC LIMIT 1').get();
+      if (oldest) {
+        db.prepare('UPDATE timers SET is_default = 1 WHERE id = ?').run(oldest.id);
+      }
+    }
+  });
+  tx();
+
+  return listTimers();
+}
+
+function updateTimerState(id, patch) {
+  const db = getDb();
+  const row = db.prepare('SELECT * FROM timers WHERE id = ?').get(String(id));
+  if (!row) {
+    const err = new Error('Estação não encontrada.');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  let parsedLastResult = null;
+  if (row.last_result_json) {
+    try {
+      parsedLastResult = JSON.parse(row.last_result_json);
+    } catch {
+      parsedLastResult = null;
+    }
+  }
+
   const next = {
-    status: patch.status !== undefined ? patch.status : current.status,
-    duoName: patch.duoName !== undefined ? patch.duoName : current.duoName,
-    elapsedMs: patch.elapsedMs !== undefined ? Math.max(0, Math.round(patch.elapsedMs)) : current.elapsedMs,
-    startedAt: patch.startedAt !== undefined ? patch.startedAt : current.startedAt,
-    sawSprite: patch.sawSprite !== undefined ? patch.sawSprite : current.sawSprite,
-    lastSawSprite: patch.lastSawSprite !== undefined ? patch.lastSawSprite : current.lastSawSprite,
-    lastResult: patch.lastResult !== undefined ? patch.lastResult : current.lastResult,
+    status: patch.status !== undefined ? patch.status : row.status,
+    duoName: patch.duoName !== undefined ? patch.duoName : row.duo_name,
+    elapsedMs: patch.elapsedMs !== undefined ? Math.max(0, Math.round(patch.elapsedMs)) : row.elapsed_ms,
+    startedAt: patch.startedAt !== undefined ? patch.startedAt : row.started_at,
+    sawSprite: patch.sawSprite !== undefined ? patch.sawSprite : row.saw_sprite,
+    lastSawSprite: patch.lastSawSprite !== undefined ? patch.lastSawSprite : row.last_saw_sprite,
+    lastResult: patch.lastResult !== undefined ? patch.lastResult : parsedLastResult,
   };
   const nowIso = new Date().toISOString();
 
   db.prepare(`
-    UPDATE app_state
+    UPDATE timers
     SET status = ?, duo_name = ?, elapsed_ms = ?, started_at = ?, saw_sprite = ?, last_saw_sprite = ?, last_result_json = ?, updated_at = ?
-    WHERE id = 1
+    WHERE id = ?
   `).run(
     next.status,
     next.duoName,
@@ -419,29 +656,25 @@ function updateAppState(patch) {
     next.sawSprite,
     next.lastSawSprite,
     next.lastResult ? JSON.stringify(next.lastResult) : null,
-    nowIso
+    nowIso,
+    row.id
   );
 
-  return getRunSnapshot();
+  return getTimerById(row.id);
+}
+
+// Backward-compatible wrappers targeting the default timer
+function getAppState() {
+  return getDefaultTimer();
+}
+
+function updateAppState(patch) {
+  const def = getDefaultTimer();
+  return updateTimerState(def.id, patch);
 }
 
 function getRunSnapshot() {
-  const state = getAppState();
-  const now = Date.now();
-  let currentElapsedMs = state.elapsedMs;
-  if (state.status === 'running' && state.startedAt) {
-    currentElapsedMs = Math.max(0, state.elapsedMs + (now - state.startedAt));
-  }
-  return {
-    status: state.status,
-    duoName: state.duoName,
-    normalizedName: normalizeName(state.duoName),
-    elapsedMs: Math.round(currentElapsedMs),
-    sawSprite: state.sawSprite,
-    lastSawSprite: state.lastSawSprite,
-    lastResult: state.lastResult,
-    serverTime: now,
-  };
+  return getDefaultTimer();
 }
 
 function createSession(tokenHash, expiresAt) {
@@ -475,6 +708,8 @@ function pruneExpiredSessions() {
 module.exports = {
   resolveDbPath,
   getDb,
+  normalizePairingCode,
+  cleanTimerLabel,
   listRankings,
   getRankIndex,
   getRankingById,
@@ -484,6 +719,16 @@ module.exports = {
   deleteRanking,
   clearRankings,
   importCsvRows,
+  listTimers,
+  getTimerById,
+  getTimerByCode,
+  getDefaultTimer,
+  resolveTimer,
+  createTimer,
+  renameTimer,
+  regenerateTimerCode,
+  deleteTimer,
+  updateTimerState,
   getAppState,
   updateAppState,
   getRunSnapshot,

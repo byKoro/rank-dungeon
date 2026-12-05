@@ -1,0 +1,254 @@
+:root {
+  --void: #090506;
+  --stone: #120b0d;
+  --iron-dark: #22252d;
+  --iron-mid: #444b59;
+  --blood-deep: #4e080e;
+  --blood-crimson: #cf1b24;
+  --ember: #f58a1f;
+  --gold: #ffd44d;
+  --bone: #f2e8d5;
+  --bone-dim: #9e9182;
+
+  --font-title: 'Cinzel', Georgia, serif;
+  --font-hud: 'Chakra Petch', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: var(--void);
+  color: var(--bone);
+  font-family: var(--font-hud);
+  -webkit-font-smoothing: antialiased;
+}
+
+.dungeon-bg-brick {
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  background: url('/assets/textures/dungeon-brick-tile.png') repeat;
+  background-size: 192px 192px;
+  image-rendering: pixelated;
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+.dungeon-vignette {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(circle at 50% 35%, rgba(143, 17, 25, 0.2), rgba(9, 5, 6, 0.96) 76%);
+  pointer-events: none;
+}
+
+.is-hidden {
+  display: none !important;
+}
+
+.pair-shell {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+}
+
+.iron-panel {
+  background: linear-gradient(180deg, rgba(24, 15, 18, 0.96) 0%, rgba(12, 7, 9, 0.98) 100%);
+  border: 2px solid var(--iron-mid);
+  box-shadow:
+    inset 0 0 0 1px rgba(207, 27, 36, 0.24),
+    0 22px 48px rgba(0, 0, 0, 0.78);
+  padding: 1.45rem 1.6rem;
+}
+
+.pair-card {
+  width: 100%;
+  max-width: 460px;
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+}
+
+.pair-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.pair-logo {
+  height: 70px;
+  width: auto;
+}
+
+.pair-title {
+  margin: 0;
+  font-family: var(--font-title);
+  font-size: 1.22rem;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: var(--ember);
+  text-align: center;
+}
+
+.current-paired {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.75rem 0.9rem;
+  background: var(--void);
+  border: 1px solid var(--iron-mid);
+}
+
+.current-paired-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.current-label {
+  font-size: 0.8rem;
+  color: var(--bone-dim);
+}
+
+.current-code {
+  font-family: var(--font-mono);
+  font-size: 0.92rem;
+  color: var(--gold);
+}
+
+.pair-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.field-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--bone-dim);
+}
+
+.iron-input {
+  width: 100%;
+  background: var(--void);
+  border: 2px solid var(--iron-mid);
+  color: var(--bone);
+  outline: none;
+  transition: border-color 0.18s ease;
+}
+
+.iron-input:focus {
+  border-color: var(--ember);
+}
+
+.code-input {
+  padding: 0.75rem 1rem;
+  font-family: var(--font-mono);
+  font-size: 1.9rem;
+  font-weight: 800;
+  letter-spacing: 0.24em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.code-input::placeholder {
+  font-size: 1.05rem;
+  letter-spacing: 0.08em;
+  color: var(--bone-dim);
+  opacity: 0.65;
+}
+
+.pair-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin-top: 0.15rem;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.68rem 1rem;
+  font-family: var(--font-hud);
+  font-size: 0.92rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: transform 0.12s ease, filter 0.15s ease;
+}
+
+.btn:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-sm {
+  padding: 0.42rem 0.75rem;
+  font-size: 0.78rem;
+}
+
+.btn-ember {
+  background: linear-gradient(180deg, var(--ember), #b84a0b);
+  border-color: var(--gold);
+  color: #130804;
+}
+
+.btn-iron {
+  background: var(--iron-dark);
+  border-color: var(--iron-mid);
+  color: var(--bone);
+}
+
+.feedback-msg {
+  padding: 0.55rem 0.78rem;
+  font-size: 0.85rem;
+  border: 1px solid var(--blood-crimson);
+  background: rgba(78, 8, 14, 0.35);
+  color: #ffb2b6;
+}
+
+.pair-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid rgba(68, 75, 89, 0.45);
+}
+
+.back-link {
+  color: var(--bone-dim);
+  text-decoration: none;
+  font-size: 0.84rem;
+}
+
+.back-link:hover {
+  color: var(--bone);
+}

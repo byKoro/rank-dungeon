@@ -9,9 +9,20 @@
     loginError: document.getElementById('loginError'),
     btnLogin: document.getElementById('btnLogin'),
     btnLogout: document.getElementById('btnLogout'),
+    btnPublicLink: document.getElementById('btnPublicLink'),
 
     ssePill: document.getElementById('sseStatusPill'),
     sseText: document.getElementById('sseStatusText'),
+
+    stationTabs: document.getElementById('stationTabs'),
+    btnNewStation: document.getElementById('btnNewStation'),
+    selectedStationCode: document.getElementById('selectedStationCode'),
+    selectedStationLabel: document.getElementById('selectedStationLabel'),
+    btnCopyCode: document.getElementById('btnCopyCode'),
+    btnCopyPairLink: document.getElementById('btnCopyPairLink'),
+    btnRenameStation: document.getElementById('btnRenameStation'),
+    btnRegenCode: document.getElementById('btnRegenCode'),
+    btnDeleteStation: document.getElementById('btnDeleteStation'),
 
     runStatusBadge: document.getElementById('runStatusBadge'),
     adminSawImg: document.getElementById('adminSawImg'),
@@ -55,12 +66,28 @@
     confirmTitle: document.getElementById('confirmTitle'),
     confirmMessage: document.getElementById('confirmMessage'),
     btnConfirmSubmit: document.getElementById('btnConfirmSubmit'),
+
+    stationDialog: document.getElementById('stationDialog'),
+    stationForm: document.getElementById('stationForm'),
+    stationDialogTitle: document.getElementById('stationDialogTitle'),
+    stationModeInput: document.getElementById('stationModeInput'),
+    stationLabelInput: document.getElementById('stationLabelInput'),
+    stationError: document.getElementById('stationError'),
   };
 
+  function normalizePairingCode(raw) {
+    return String(raw || '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 12);
+  }
+
+  let initialQueryCode = normalizePairingCode(new URLSearchParams(window.location.search).get('code'));
   let authenticated = false;
   let rankings = [];
   let saws = [];
-  let runState = { status: 'idle', duoName: '', elapsedMs: 0, sawSprite: '' };
+  let timers = [];
+  let selectedTimerId = '';
   let syncedAtPerf = performance.now();
   let eventSource = null;
   let pendingConfirmFn = null;
@@ -100,6 +127,14 @@
     return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(centiseconds).padStart(2, '0')}`;
   }
 
+  function formatMiniTime(ms) {
+    const safeMs = Math.max(0, Math.floor(Number(ms) || 0));
+    const totalSeconds = Math.floor(safeMs / 1000);
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+    return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+  }
+
   function parseTimeToMs(input) {
     const raw = String(input || '').trim();
     if (!raw) return null;
@@ -130,6 +165,25 @@
   function clearFeedback(el) {
     el.textContent = '';
     el.className = 'feedback-msg is-hidden';
+  }
+
+  function getSelectedTimer() {
+    if (timers.length === 0) {
+      return { id: '', code: '------', label: 'Estação 1', status: 'idle', duoName: '', elapsedMs: 0, sawSprite: '' };
+    }
+    return (
+      timers.find((t) => t.id === selectedTimerId) ||
+      timers.find((t) => t.isDefault) ||
+      timers[0]
+    );
+  }
+
+  function getTimerElapsedMs(timer) {
+    if (!timer) return 0;
+    if (timer.status === 'running') {
+      return Math.max(0, (timer.elapsedMs || 0) + (performance.now() - syncedAtPerf));
+    }
+    return Math.max(0, timer.elapsedMs || 0);
   }
 
   function setAuthenticated(isAuth) {
@@ -166,18 +220,49 @@
     return { res, data };
   }
 
-  function getElapsedMs() {
-    if (runState.status === 'running') {
-      return Math.max(0, runState.elapsedMs + (performance.now() - syncedAtPerf));
-    }
-    return Math.max(0, runState.elapsedMs || 0);
+  function renderStationTabs() {
+    if (!dom.stationTabs) return;
+    const current = getSelectedTimer();
+
+    dom.stationTabs.innerHTML = timers
+      .map((t) => {
+        const isActive = current && t.id === current.id;
+        const showClock = t.status === 'running' || t.status === 'paused';
+        const dotClass =
+          t.status === 'running' ? 'is-running' : t.status === 'paused' ? 'is-paused' : '';
+        const mini = showClock ? `<span class="station-tab-time" data-tab-timer-id="${escapeHtml(t.id)}">${formatMiniTime(getTimerElapsedMs(t))}</span>` : '';
+        return `
+          <button
+            type="button"
+            class="station-tab ${isActive ? 'is-active' : ''}"
+            data-select-timer="${escapeHtml(t.id)}"
+            title="Código: ${escapeHtml(t.code)}"
+          >
+            <span class="station-tab-dot ${dotClass}"></span>
+            <span>${escapeHtml(t.label)}</span>
+            ${mini}
+          </button>
+        `;
+      })
+      .join('');
   }
 
   function renderRunControls() {
-    const st = runState.status || 'idle';
+    const current = getSelectedTimer();
+    const st = current.status || 'idle';
     const isRunning = st === 'running';
     const isPaused = st === 'paused';
     const isActive = isRunning || isPaused;
+
+    dom.selectedStationCode.textContent = current.code || '------';
+    dom.selectedStationLabel.textContent = current.label || 'Estação 1';
+    dom.btnDeleteStation.disabled = timers.length <= 1;
+
+    if (dom.btnPublicLink) {
+      dom.btnPublicLink.href = current.code && current.code !== '------'
+        ? `/?code=${encodeURIComponent(current.code)}`
+        : '/';
+    }
 
     dom.runStatusBadge.className = `status-badge is-${st}`;
     dom.runStatusBadge.textContent =
@@ -189,15 +274,15 @@
             ? 'FINALIZADA'
             : 'AGUARDANDO';
 
-    if (runState.sawSprite) {
-      dom.adminSawImg.src = runState.sawSprite;
-      const meta = saws.find((s) => s.url === runState.sawSprite);
+    if (current.sawSprite) {
+      dom.adminSawImg.src = current.sawSprite;
+      const meta = saws.find((s) => s.url === current.sawSprite);
       dom.adminSawName.textContent = meta ? meta.name : 'Serra Ativa';
     }
 
-    dom.adminTimerDigits.textContent = formatTimeMs(getElapsedMs());
+    dom.adminTimerDigits.textContent = formatTimeMs(getTimerElapsedMs(current));
     dom.adminActiveDuo.textContent =
-      isActive || st === 'finished' ? runState.duoName || '—' : 'Nenhuma dupla ativa';
+      isActive || st === 'finished' ? current.duoName || '—' : 'Nenhuma dupla ativa';
 
     dom.runDuoInput.disabled = isActive;
     dom.btnStartRun.disabled = isActive;
@@ -274,13 +359,46 @@
       renderTable();
       updateDuoHint();
     }
-    if (payload.run) {
-      runState = payload.run;
+
+    if (Array.isArray(payload.timers)) {
+      timers = payload.timers;
       syncedAtPerf = performance.now();
+
+      if (initialQueryCode) {
+        const match = timers.find((t) => t.code === initialQueryCode);
+        if (match) selectedTimerId = match.id;
+        initialQueryCode = '';
+      }
+
+      if (!selectedTimerId || !timers.some((t) => t.id === selectedTimerId)) {
+        const def = timers.find((t) => t.isDefault) || timers[0];
+        selectedTimerId = def ? def.id : '';
+      }
+
+      renderStationTabs();
+      renderRunControls();
+    } else if (payload.run) {
+      syncedAtPerf = performance.now();
+      const idx = timers.findIndex((t) => t.id === payload.run.id);
+      if (idx >= 0) {
+        timers[idx] = payload.run;
+      } else {
+        timers.push(payload.run);
+      }
+      if (!selectedTimerId) {
+        selectedTimerId = payload.run.id;
+      }
+      renderStationTabs();
       renderRunControls();
     }
+
     if (broadcastLocal) {
-      broadcastLocalSync(payload);
+      broadcastLocalSync({
+        timers,
+        run: getSelectedTimer(),
+        entries: rankings,
+        saws,
+      });
     }
   }
 
@@ -293,29 +411,18 @@
       dom.sseText.textContent = 'Sincronizado';
     });
 
-    eventSource.addEventListener('init', (e) => {
+    const handlePayload = (e) => {
       try {
         applyServerState(JSON.parse(e.data));
       } catch {
         // ignore
       }
-    });
+    };
 
-    eventSource.addEventListener('run_updated', (e) => {
-      try {
-        applyServerState(JSON.parse(e.data));
-      } catch {
-        // ignore
-      }
-    });
-
-    eventSource.addEventListener('rankings_updated', (e) => {
-      try {
-        applyServerState(JSON.parse(e.data));
-      } catch {
-        // ignore
-      }
-    });
+    eventSource.addEventListener('init', handlePayload);
+    eventSource.addEventListener('timers_updated', handlePayload);
+    eventSource.addEventListener('run_updated', handlePayload);
+    eventSource.addEventListener('rankings_updated', handlePayload);
 
     eventSource.onerror = () => {
       dom.ssePill.classList.remove('is-online');
@@ -334,8 +441,17 @@
   }
 
   function tick() {
-    if (authenticated && runState.status === 'running') {
-      dom.adminTimerDigits.textContent = formatTimeMs(getElapsedMs());
+    if (authenticated && timers.length > 0) {
+      const current = getSelectedTimer();
+      if (current.status === 'running') {
+        dom.adminTimerDigits.textContent = formatTimeMs(getTimerElapsedMs(current));
+      }
+      for (const t of timers) {
+        if (t.status === 'running') {
+          const el = document.querySelector(`[data-tab-timer-id="${t.id}"]`);
+          if (el) el.textContent = formatMiniTime(getTimerElapsedMs(t));
+        }
+      }
     }
     requestAnimationFrame(tick);
   }
@@ -370,6 +486,144 @@
     setAuthenticated(false);
   });
 
+  // Station Switcher & Pairing Actions
+  dom.stationTabs.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-select-timer]');
+    if (!btn) return;
+    selectedTimerId = btn.dataset.selectTimer;
+    clearFeedback(dom.runFeedback);
+    renderStationTabs();
+    renderRunControls();
+  });
+
+  dom.btnNewStation.addEventListener('click', () => {
+    dom.stationModeInput.value = 'create';
+    dom.stationDialogTitle.textContent = 'Nova Estação';
+    dom.stationLabelInput.value = `Estação ${timers.length + 1}`;
+    clearFeedback(dom.stationError);
+    dom.stationDialog.showModal();
+    dom.stationLabelInput.select();
+  });
+
+  dom.btnRenameStation.addEventListener('click', () => {
+    const current = getSelectedTimer();
+    if (!current.id) return;
+    dom.stationModeInput.value = 'rename';
+    dom.stationDialogTitle.textContent = 'Renomear Estação';
+    dom.stationLabelInput.value = current.label;
+    clearFeedback(dom.stationError);
+    dom.stationDialog.showModal();
+    dom.stationLabelInput.select();
+  });
+
+  dom.stationForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearFeedback(dom.stationError);
+    const label = dom.stationLabelInput.value.trim();
+    if (!label) {
+      showFeedback(dom.stationError, 'Informe o nome da estação.', 'error');
+      return;
+    }
+
+    const mode = dom.stationModeInput.value;
+    if (mode === 'create') {
+      const { res, data } = await apiFetch('/api/admin/timers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ label }),
+      });
+      if (!res.ok) {
+        showFeedback(dom.stationError, data.error || 'Erro ao criar estação.', 'error');
+        return;
+      }
+      selectedTimerId = data.timer.id;
+      dom.stationDialog.close();
+      applyServerState({ timers: data.timers }, true);
+      showFeedback(
+        dom.runFeedback,
+        `Estação "${data.timer.label}" criada. Código: ${data.timer.code}`,
+        'success'
+      );
+    } else {
+      const { res, data } = await apiFetch(`/api/admin/timers/${encodeURIComponent(selectedTimerId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ label }),
+      });
+      if (!res.ok) {
+        showFeedback(dom.stationError, data.error || 'Erro ao renomear estação.', 'error');
+        return;
+      }
+      dom.stationDialog.close();
+      applyServerState({ timers: data.timers }, true);
+      showFeedback(dom.runFeedback, `Estação renomeada para "${data.timer.label}".`, 'success');
+    }
+  });
+
+  async function copyTextWithButtonFeedback(btn, text, fallbackLabel) {
+    try {
+      await navigator.clipboard.writeText(text);
+      const orig = btn.textContent;
+      btn.textContent = 'Copiado!';
+      setTimeout(() => {
+        btn.textContent = orig;
+      }, 1400);
+    } catch {
+      showFeedback(dom.runFeedback, `${fallbackLabel}: ${text}`, 'info');
+    }
+  }
+
+  dom.btnCopyCode.addEventListener('click', () => {
+    const current = getSelectedTimer();
+    if (current.code) {
+      copyTextWithButtonFeedback(dom.btnCopyCode, current.code, 'Código');
+    }
+  });
+
+  dom.btnCopyPairLink.addEventListener('click', () => {
+    const current = getSelectedTimer();
+    if (current.code) {
+      const url = `${window.location.origin}/?code=${encodeURIComponent(current.code)}`;
+      copyTextWithButtonFeedback(dom.btnCopyPairLink, url, 'Link direto');
+    }
+  });
+
+  dom.btnRegenCode.addEventListener('click', async () => {
+    const current = getSelectedTimer();
+    if (!current.id) return;
+    const { res, data } = await apiFetch(
+      `/api/admin/timers/${encodeURIComponent(current.id)}/regenerate-code`,
+      { method: 'POST' }
+    );
+    if (!res.ok) {
+      showFeedback(dom.runFeedback, data.error || 'Erro ao gerar novo código.', 'error');
+      return;
+    }
+    applyServerState({ timers: data.timers }, true);
+    showFeedback(dom.runFeedback, `Novo código para ${data.timer.label}: ${data.timer.code}`, 'info');
+  });
+
+  dom.btnDeleteStation.addEventListener('click', () => {
+    const current = getSelectedTimer();
+    if (!current.id || timers.length <= 1) return;
+    openConfirmDialog(
+      'Excluir Estação',
+      `Deseja excluir a estação "${current.label}" (código ${current.code})?`,
+      async () => {
+        const { res, data } = await apiFetch(`/api/admin/timers/${encodeURIComponent(current.id)}`, {
+          method: 'DELETE',
+        });
+        if (!res.ok) {
+          showFeedback(dom.runFeedback, data.error || 'Erro ao excluir estação.', 'error');
+          return;
+        }
+        selectedTimerId = '';
+        applyServerState({ timers: data.timers }, true);
+        showFeedback(dom.runFeedback, `Estação "${current.label}" removida.`, 'info');
+      }
+    );
+  });
+
   // Run Controls
   dom.runDuoInput.addEventListener('input', updateDuoHint);
 
@@ -382,52 +636,65 @@
     const { res, data } = await apiFetch('/api/admin/run/start', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ timerId: selectedTimerId, name }),
     });
     if (!res.ok) {
       showFeedback(dom.runFeedback, data.error || 'Erro ao iniciar run.', 'error');
       return;
     }
-    applyServerState({ run: data.run }, true);
-    showFeedback(dom.runFeedback, `Run iniciada para "${data.run.duoName}".`, 'success');
+    applyServerState({ timers: data.timers, run: data.run }, true);
+    showFeedback(
+      dom.runFeedback,
+      `[${data.run.label}] Run iniciada para "${data.run.duoName}".`,
+      'success'
+    );
   });
 
   async function handlePauseResume() {
-    const endpoint = runState.status === 'paused' ? '/api/admin/run/resume' : '/api/admin/run/pause';
-    const { res, data } = await apiFetch(endpoint, { method: 'POST' });
+    const current = getSelectedTimer();
+    const endpoint = current.status === 'paused' ? '/api/admin/run/resume' : '/api/admin/run/pause';
+    const { res, data } = await apiFetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ timerId: selectedTimerId }),
+    });
     if (!res.ok) {
       showFeedback(dom.runFeedback, data.error || 'Erro ao alterar estado da run.', 'error');
       return;
     }
-    applyServerState({ run: data.run }, true);
+    applyServerState({ timers: data.timers, run: data.run }, true);
   }
 
   async function handleFinishRun() {
     dom.btnFinishRun.disabled = true;
-    const { res, data } = await apiFetch('/api/admin/run/finish', { method: 'POST' });
+    const { res, data } = await apiFetch('/api/admin/run/finish', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ timerId: selectedTimerId }),
+    });
     if (!res.ok) {
       showFeedback(dom.runFeedback, data.error || 'Erro ao finalizar run.', 'error');
       renderRunControls();
       return;
     }
-    applyServerState({ run: data.run, entries: data.entries }, true);
+    applyServerState({ timers: data.timers, run: data.run, entries: data.entries }, true);
     const r = data.result;
     if (r.status === 'improved') {
       showFeedback(
         dom.runFeedback,
-        `NOVO RECORDE! ${r.entry.name} em #${r.rank} (${formatTimeMs(r.entry.timeMs)}, -${formatTimeMs(r.improvementMs)}).`,
+        `[${data.run.label}] NOVO RECORDE! ${r.entry.name} em #${r.rank} (${formatTimeMs(r.entry.timeMs)}, -${formatTimeMs(r.improvementMs)}).`,
         'success'
       );
     } else if (r.status === 'created') {
       showFeedback(
         dom.runFeedback,
-        `${r.entry.name} registrada em #${r.rank} (${formatTimeMs(r.entry.timeMs)}).`,
+        `[${data.run.label}] ${r.entry.name} registrada em #${r.rank} (${formatTimeMs(r.entry.timeMs)}).`,
         'success'
       );
     } else {
       showFeedback(
         dom.runFeedback,
-        `Run em ${formatTimeMs(r.submittedTimeMs)}. Melhor tempo de ${r.entry.name} mantido (#${r.rank}: ${formatTimeMs(r.entry.timeMs)}).`,
+        `[${data.run.label}] Run em ${formatTimeMs(r.submittedTimeMs)}. Melhor tempo de ${r.entry.name} mantido (#${r.rank}: ${formatTimeMs(r.entry.timeMs)}).`,
         'info'
       );
     }
@@ -439,18 +706,26 @@
   dom.btnFinishRun.addEventListener('click', handleFinishRun);
 
   dom.btnResetRun.addEventListener('click', async () => {
-    const { res, data } = await apiFetch('/api/admin/run/reset', { method: 'POST' });
+    const { res, data } = await apiFetch('/api/admin/run/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ timerId: selectedTimerId }),
+    });
     if (!res.ok) {
       showFeedback(dom.runFeedback, data.error || 'Erro ao resetar.', 'error');
       return;
     }
-    applyServerState({ run: data.run }, true);
-    showFeedback(dom.runFeedback, 'Run resetada e nova serra sorteada.', 'info');
+    applyServerState({ timers: data.timers, run: data.run }, true);
+    showFeedback(dom.runFeedback, `[${data.run.label}] Run resetada e nova serra sorteada.`, 'info');
   });
 
   dom.btnNextSaw.addEventListener('click', async () => {
-    const { res, data } = await apiFetch('/api/admin/run/next-saw', { method: 'POST' });
-    if (res.ok) applyServerState({ run: data.run }, true);
+    const { res, data } = await apiFetch('/api/admin/run/next-saw', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ timerId: selectedTimerId }),
+    });
+    if (res.ok) applyServerState({ timers: data.timers, run: data.run }, true);
   });
 
   // Ranking CRUD
@@ -625,24 +900,24 @@
     });
   });
 
-  // Keyboard shortcuts for fast live operation
+  // Keyboard shortcuts for selected active station
   document.addEventListener('keydown', (e) => {
     if (!authenticated) return;
-    if (dom.editDialog.open || dom.confirmDialog.open) return;
+    if (dom.editDialog.open || dom.confirmDialog.open || dom.stationDialog.open) return;
 
     const tag = document.activeElement?.tagName;
     const isTyping = tag === 'INPUT' || tag === 'TEXTAREA';
+    const current = getSelectedTimer();
 
-    if (e.code === 'Space' && !isTyping && (runState.status === 'running' || runState.status === 'paused')) {
+    if (e.code === 'Space' && !isTyping && (current.status === 'running' || current.status === 'paused')) {
       e.preventDefault();
       handlePauseResume();
-    } else if (e.code === 'F9' && (runState.status === 'running' || runState.status === 'paused')) {
+    } else if (e.code === 'F9' && (current.status === 'running' || current.status === 'paused')) {
       e.preventDefault();
       handleFinishRun();
     }
   });
 
-  // Boot
   async function boot() {
     try {
       const { res, data } = await apiFetch('/api/admin/me');
